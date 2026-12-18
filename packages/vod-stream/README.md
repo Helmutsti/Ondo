@@ -173,10 +173,30 @@ player.destroy();
 | `hlsConfig` | Opzioni in più per hls.js. |
 | `onModeChange(mode, url)` | Avvisa quale sorgente è in uso. |
 | `onQualityChange(quality)` | Avvisa quando la qualità cambia, anche per un ripiego automatico. |
+| `onAudioTrackChange(id)` | Avvisa quando cambia la lingua audio. |
 
 Il player restituito ha `quality`, `qualities` (quelle che si possono chiedere, nell'ordine da mostrare in un menu) e `setQuality(q)`, che cambia sorgente restando allo stesso punto, alla stessa velocità, in pausa o in riproduzione com'era. Una qualità fissa punta alla sola playlist di quella variante: funziona anche con l'HLS nativo di Safari, che altrimenti non lascia scegliere.
 
 **Solo audio** (`'audio'`): `<id>/audio/index.m3u8`, AAC senza video, fuori dal master perché l'adattivo non lo scelga da sé. Non si converte il video, quindi parte subito e il server quasi non lavora.
+
+**Lingue audio** (se il server ha `resolveTracks` e il video ha tracce extra): il player ha anche `audioTracks` (quelle di `info.audioTracks`: `{ id, lang, label, default }`), `audioTrack` (l'id in uso, all'inizio `'orig'`) e `setAudioTrack(id)`, che cambia lingua dal punto in cui si è, in pausa o in riproduzione com'era.
+
+```js
+// un menu delle lingue, solo se ce ne sono
+for (const t of player.audioTracks) menu.append(new Option(t.label, t.id));
+menu.value = player.audioTrack;
+menu.onchange = async () => {
+  await player.setAudioTrack(menu.value);
+  rebuildQualityMenu(player.qualities); // «original» compare e sparisce con la lingua
+};
+```
+
+- Il file originale ha solo il suo audio: con un'altra lingua si passa a HLS (`master.m3u8`) e `'original'` sparisce da `qualities` finché non si torna a `'orig'`.
+- Dentro l'HLS il cambio non ricarica niente: hls.js (`hls.audioTrack`) o Safari (`video.audioTracks`) scelgono la traccia del gruppo `aud`.
+- Una qualità fissa usa `master-<qualità>.m3u8` e `'audio'` usa `a-<lingua>/index.m3u8`: restano nella lingua scelta.
+- Senza HLS possibile (né nativo né `loadHls`) `audioTracks` è vuoto. Senza tracce extra non cambia niente rispetto a sopra.
+
+Le decisioni (quale sorgente per una qualità e una lingua, quali qualità offrire, quale traccia del player è una lingua) sono esportate come funzioni pure — `chooseSource`, `listQualities`, `findTrackIndex` — e provate in `test/client-audio.test.js`.
 
 La scelta:
 
@@ -196,7 +216,28 @@ npm test                              # prova completa con ffmpeg vero (genera v
 node example/server.js ~/Video        # pagina di prova su http://localhost:8090, anche dall'iPhone
 ```
 
-Nell'esempio la casella **forza HLS** obbliga la conversione anche su un browser che leggerebbe il file.
+Nell'esempio la casella **forza HLS** obbliga la conversione anche su un browser che leggerebbe il file. I menu **qualità** e **lingua** usano `setQuality` e `setAudioTrack`. Le altre lingue sono file accanto al video, letti con `resolveTracks`:
+
+```
+~/Video/Concerto.mp4
+~/Video/Concerto.it.m4a      → lingua «Italiano», id "it"
+~/Video/Concerto.fr.opus     → lingua «Francese», id "fr"
+```
+
+```js
+// example/server.js (in breve)
+createVodStream({
+  resolveFile: …,
+  resolveTracks: async (id) => {
+    const base = path.parse(path.basename(id)).name;
+    return readdirSync(videosDir).flatMap((f) => {
+      const m = /^(.+)\.([a-z]{2,3})\.(m4a|opus)$/.exec(f);
+      return m && m[1] === base ? [{ id: m[2], lang: m[2], label: nomeLingua(m[2]), file: path.join(videosDir, f) }] : [];
+    });
+  },
+  …
+});
+```
 
 Misure su un Mac Apple Silicon (4 core usati da ffmpeg), sorgente **AV1 1080p60**:
 

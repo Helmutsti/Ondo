@@ -21,6 +21,8 @@
 <main>
   <div class="player"><video id="v" controls playsinline></video><div class="spinner" id="spin"></div></div>
   <label><input type="checkbox" id="forceHls"> forza HLS</label>
+  <label>qualità <select id="quality"></select></label>
+  <label id="langBox" hidden>lingua <select id="lang"></select></label>
   <div id="mode"></div>
   <ul id="list"></ul>
 </main>
@@ -31,18 +33,38 @@
   const spin = document.getElementById('spin');
   const modeEl = document.getElementById('mode');
   watchBuffering(video, (b) => spin.classList.toggle('on', b));
+  const qualitySel = document.getElementById('quality');
+  const langSel = document.getElementById('lang');
+  const qualityNames = { auto: 'Automatica', original: 'Originale', audio: 'Solo audio' };
   let player = null;
+  // Il menu delle qualità cambia con la lingua: «Originale» c'è solo con l'audio del file.
+  function fillQualities() {
+    qualitySel.replaceChildren(...player.qualities.map((q) => new Option(qualityNames[q] ?? q, q)));
+    qualitySel.value = player.quality;
+  }
+  function fillLanguages() {
+    document.getElementById('langBox').hidden = player.audioTracks.length === 0;
+    langSel.replaceChildren(...player.audioTracks.map((t) => new Option(t.label, t.id)));
+    langSel.value = player.audioTrack;
+  }
+  qualitySel.onchange = async () => { await player.setQuality(qualitySel.value); fillQualities(); };
+  langSel.onchange = async () => { await player.setAudioTrack(langSel.value); fillQualities(); };
   async function open(name) {
     player?.destroy();
+    player = null; // i callback qui sotto aggiornano i menu solo a player pronto
     const id = encodeURIComponent(name);
     player = await attachVideo(video, {
       infoUrl: `/stream/${id}/info.json`,
       directUrl: `/files/${id}`,
       preferHls: document.getElementById('forceHls').checked,
       loadHls: async () => window.Hls,
-      onModeChange: (mode, url) => { modeEl.textContent = `${name}: ${mode === 'direct' ? 'file originale' : 'HLS'} — ${url}`; }
+      onModeChange: (mode, url) => { modeEl.textContent = `${name}: ${mode === 'direct' ? 'file originale' : 'HLS'} — ${url}`; },
+      onQualityChange: () => { if (player) fillQualities(); },
+      onAudioTrackChange: () => { if (player) fillLanguages(); }
     });
     window.player = player;
+    fillQualities();
+    fillLanguages();
     video.play().catch(() => {});
   }
   const names = await (await fetch('/videos.json')).json();

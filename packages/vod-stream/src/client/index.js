@@ -11,6 +11,8 @@
 //   player.destroy();
 
 const HLS_MIME = 'application/vnd.apple.mpegurl';
+// L'id che il server dà all'audio del file nel gruppo delle lingue.
+const ORIGINAL_TRACK = 'orig';
 
 /**
  * Il file originale va bene così com'è su questo browser?
@@ -27,6 +29,72 @@ export function canPlayDirect(video, info) {
   return video.canPlayType(info.mimeType) !== '';
 }
 
+// ── Le decisioni del player, senza DOM (si provano in test/client-audio.test.js).
+// Il contesto `c` che ricevono:
+//   directUrl, directBroken   il file originale e se ha già dato errore
+//   directPlayable            il browser lo legge (o non c'è HLS a cui ripiegare)
+//   preferHls, hlsPossible    HLS chiesto da chi usa il player / disponibile qui
+//   masterUrl, audioUrl       URL assoluti di master.m3u8 e audio/index.m3u8 (o null)
+//   renditions                i nomi delle qualità HLS ('360p', …)
+//   audioTracks, audioTrack   le lingue di info.json e l'id di quella scelta
+
+// L'audio scelto è quello del file? Solo allora il file originale va bene:
+// con un'altra lingua serve l'HLS, che porta la traccia a parte.
+const originalAudio = (c) => c.audioTracks.length === 0 || c.audioTrack === ORIGINAL_TRACK;
+
+/**
+ * Quale sorgente caricare per una qualità: `{ mode: 'direct'|'hls', url, quality }`
+ * (quality è quella ottenuta davvero, 'auto' se la richiesta non si può
+ * soddisfare), o null se non c'è niente da riprodurre.
+ * Con le lingue una qualità fissa usa master-<q>.m3u8 e non <q>/index.m3u8:
+ * quest'ultima ha l'audio del file, l'altra il gruppo delle lingue.
+ */
+export function chooseSource(quality, c) {
+  const grouped = c.audioTracks.length > 0;
+  const fileOk = originalAudio(c) && !!c.directUrl && !c.directBroken;
+  const hls = (url, q) => ({ mode: 'hls', url, quality: q });
+  const direct = (q) => ({ mode: 'direct', url: c.directUrl, quality: q });
+
+  if (quality === 'original' && fileOk) return direct('original');
+  if (quality === 'audio' && (c.audioUrl || grouped) && c.hlsPossible) {
+    return hls(grouped ? new URL(`a-${encodeURIComponent(c.audioTrack)}/index.m3u8`, c.masterUrl).href : c.audioUrl, 'audio');
+  }
+  if (c.renditions.includes(quality) && c.masterUrl && c.hlsPossible) {
+    const rel = grouped ? `master-${encodeURIComponent(quality)}.m3u8` : `${encodeURIComponent(quality)}/index.m3u8`;
+    return hls(new URL(rel, c.masterUrl).href, quality);
+  }
+  if (!c.preferHls && fileOk && c.directPlayable) return direct('auto');
+  if (c.masterUrl) return hls(c.masterUrl, 'auto');
+  if (c.directUrl) return direct('auto');
+  return null;
+}
+
+/** Le qualità da offrire, nell'ordine da mostrare. Mai 'original' con una lingua che il file non ha. */
+export function listQualities(c) {
+  const list = ['auto'];
+  if (originalAudio(c) && c.directUrl && !c.directBroken && c.directPlayable) list.push('original');
+  if (c.masterUrl && c.hlsPossible) list.push(...[...c.renditions].sort((a, b) => parseInt(b, 10) - parseInt(a, 10)));
+  if ((c.audioUrl || c.audioTracks.length > 0) && c.hlsPossible) list.push('audio');
+  return list;
+}
+
+/**
+ * La posizione, tra le tracce audio del player (`{ name, lang }`: hls.js le
+ * dà così, quelle di Safari si adattano da label/language), della lingua `id`
+ * di info.json; -1 se non c'è. Il nome è il NAME del master, quindi il label;
+ * la lingua può mancare, e se i nomi non bastano vale l'ordine del master,
+ * che è quello di info.json.
+ */
+export function findTrackIndex(playerTracks, audioTracks, id) {
+  const t = audioTracks.find((x) => x.id === id);
+  if (!t) return -1;
+  const lang = (s) => (s ?? '').toLowerCase();
+  let i = playerTracks.findIndex((p) => p.name === t.label && lang(p.lang) === lang(t.lang));
+  if (i < 0 && playerTracks.filter((p) => p.name === t.label).length === 1) i = playerTracks.findIndex((p) => p.name === t.label);
+  if (i < 0 && playerTracks.length === audioTracks.length) i = audioTracks.indexOf(t);
+  return i;
+}
+
 /**
  * Collega un <video> a un video servito da vod-stream: il file originale se il
  * browser lo legge (massima qualità, nessun carico sul server), altrimenti HLS
@@ -37,6 +105,10 @@ export function canPlayDirect(video, info) {
  *   'original'  il file originale
  *   '720p', …   una sola variante HLS (quelle di info.renditions)
  *   'audio'     solo l'audio, in HLS (se il video ha l'audio)
+ *
+ * Lingue (se info.audioTracks non è vuoto): setAudioTrack(id) sceglie la
+ * traccia; con una lingua diversa da quella del file si usa sempre HLS e
+ * 'original' sparisce dalle qualità.
  *
  * @param {HTMLVideoElement} video
  * @param {object} o
@@ -50,16 +122,19 @@ export function canPlayDirect(video, info) {
  * @param {object} [o.hlsConfig]     opzioni in più per hls.js
  * @param {(mode: 'direct'|'hls', url: string) => void} [o.onModeChange]
  * @param {(quality: string) => void} [o.onQualityChange]
+ * @param {(id: string) => void} [o.onAudioTrackChange]
  * @param {(e: { mode: string, code: number|null }) => void} [o.onError]
  *        la riproduzione è fallita e non c'è un ripiego (file vuoto o
  *        rovinato, conversione impossibile)
  * @returns {Promise<{ mode: string, quality: string, qualities: string[], info: object|null,
+ *   audioTracks: object[], audioTrack: string, setAudioTrack: (id: string) => Promise<void>,
  *   setQuality: (q: string) => Promise<void>, destroy: () => void }>}
  */
 export async function attachVideo(video, o) {
   const state = {
     mode: null, quality: null, info: null, hls: null, destroyed: false,
     directBroken: false,
+    audioTrack: ORIGINAL_TRACK,
     srcCleanup: []   // listener della sorgente in uso, tolti a ogni cambio
   };
   const base = typeof location !== 'undefined' ? location.href : undefined;
@@ -76,6 +151,18 @@ export async function attachVideo(video, o) {
   const renditionNames = (state.info?.renditions ?? []).map((r) => r.name);
   const nativeHls = video.canPlayType(HLS_MIME) !== '';
   const hlsPossible = nativeHls || !!o.loadHls;
+  // Le lingue servono l'HLS: dove non c'è, resta solo l'audio del file.
+  const audioTracks = hlsPossible ? (state.info?.audioTracks ?? []) : [];
+  // Di solito 'orig'; un video senza audio con tracce extra parte dalla prima di queste.
+  state.audioTrack = audioTracks.find((t) => t.default)?.id ?? ORIGINAL_TRACK;
+
+  // Il contesto delle decisioni pure (chooseSource, listQualities).
+  const decisionContext = () => ({
+    directUrl: o.directUrl, directBroken: state.directBroken,
+    directPlayable: !masterUrl || canPlayDirect(video, state.info),
+    preferHls: !!o.preferHls, hlsPossible, masterUrl, audioUrl,
+    renditions: renditionNames, audioTracks, audioTrack: state.audioTrack
+  });
 
   function on(type, fn, opts) {
     video.addEventListener(type, fn, opts);
@@ -109,7 +196,29 @@ export async function attachVideo(video, o) {
     }
   }
 
-  const directPlayable = () => !!o.directUrl && !state.directBroken && (!masterUrl || canPlayDirect(video, state.info));
+  function setAudioTrackState(id) {
+    if (state.audioTrack === id) return;
+    state.audioTrack = id;
+    o.onAudioTrackChange?.(id);
+  }
+
+  // Porta la sorgente HLS in uso sulla lingua scelta. Vale per le playlist con
+  // il gruppo delle lingue (master.m3u8, master-<q>.m3u8); a-<id> è già una
+  // lingua sola. Senza tracce pronte non fa niente: ci riprova l'evento che
+  // le annuncia (vedi useHls).
+  function selectAudioTrack() {
+    if (state.hls) {
+      const i = findTrackIndex(state.hls.audioTracks ?? [], audioTracks, state.audioTrack);
+      if (i >= 0 && state.hls.audioTrack !== i) state.hls.audioTrack = i;
+      return;
+    }
+    // HLS nativo (Safari): video.audioTracks, una sola attiva alla volta.
+    const list = video.audioTracks;
+    if (!list?.length) return;
+    const i = findTrackIndex(Array.from(list, (t) => ({ name: t.label, lang: t.language })), audioTracks, state.audioTrack);
+    if (i < 0) return;
+    for (let k = 0; k < list.length; k++) list[k].enabled = k === i;
+  }
 
   function useDirect(startTime, quality) {
     video.src = o.directUrl;
@@ -141,10 +250,13 @@ export async function attachVideo(video, o) {
   // HLS: il master (adattivo) o una sola playlist (una qualità, o l'audio).
   // hls.js accetta anche una playlist singola, quindi il percorso è lo stesso.
   async function useHls(startTime, url, quality) {
+    const grouped = audioTracks.length > 0 && quality !== 'audio';
     if (nativeHls) {
       video.src = url;
       on('error', fail, { once: true });
       seekOnceReady(startTime);
+      // Safari elenca le tracce del gruppo solo a metadati caricati.
+      if (grouped) on('loadedmetadata', selectAudioTrack, { once: true });
       setMode('hls', url, quality);
       return;
     }
@@ -160,25 +272,42 @@ export async function attachVideo(video, o) {
         ...o.hlsConfig
       });
       hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) fail(); });
+      // hls.audioTracks si riempie qui, non a MANIFEST_PARSED: scegliendo
+      // adesso hls.js non carica nemmeno la traccia predefinita.
+      if (grouped) hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, selectAudioTrack);
       hls.loadSource(url);
       hls.attachMedia(video);
       state.hls = hls;
       setMode('hls', url, quality);
       return;
     }
-    // Né HLS nativo né hls.js: resta solo il file.
-    if (o.directUrl) useDirect(startTime, 'original');
+    // Né HLS nativo né hls.js: resta solo il file, con il suo audio.
+    if (o.directUrl) {
+      setAudioTrackState(ORIGINAL_TRACK);
+      useDirect(startTime, 'original');
+    }
   }
 
   async function load(quality, startTime) {
-    if (quality === 'original' && o.directUrl && !state.directBroken) return useDirect(startTime, 'original');
-    if (quality === 'audio' && audioUrl && hlsPossible) return useHls(startTime, audioUrl, 'audio');
-    if (renditionNames.includes(quality) && masterUrl && hlsPossible) {
-      return useHls(startTime, new URL(`${encodeURIComponent(quality)}/index.m3u8`, masterUrl).href, quality);
-    }
-    if (!o.preferHls && directPlayable()) return useDirect(startTime, 'auto');
-    if (masterUrl) return useHls(startTime, masterUrl, 'auto');
-    if (o.directUrl) return useDirect(startTime, 'auto');
+    const src = chooseSource(quality, decisionContext());
+    if (!src) return;
+    if (src.mode === 'direct') return useDirect(startTime, src.quality);
+    return useHls(startTime, src.url, src.quality);
+  }
+
+  // Cambia sorgente restando allo stesso punto, alla stessa velocità, in
+  // pausa o in riproduzione com'era.
+  async function reload(quality) {
+    const t = video.currentTime;
+    const wasPlaying = !video.paused;
+    const rate = video.playbackRate;
+    resetSource();
+    await load(quality, t);
+    if (state.destroyed) return;
+    // Un nuovo src riporta la velocità a defaultPlaybackRate.
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = rate;
+    if (wasPlaying) video.play().catch(() => {});
   }
 
   await load(o.quality ?? 'auto', o.startTime);
@@ -191,26 +320,27 @@ export async function attachVideo(video, o) {
       get quality() { return state.quality; },
       get info() { return state.info; },
       /** Le qualità che si possono chiedere a setQuality, nell'ordine da mostrare. */
-      get qualities() {
-        const list = ['auto'];
-        if (o.directUrl && !state.directBroken && (directPlayable() || !masterUrl)) list.push('original');
-        if (masterUrl && hlsPossible) list.push(...[...renditionNames].sort((a, b) => parseInt(b, 10) - parseInt(a, 10)));
-        if (audioUrl && hlsPossible) list.push('audio');
-        return list;
-      },
+      get qualities() { return listQualities(decisionContext()); },
       /** Cambia qualità restando allo stesso punto, in pausa o in riproduzione com'era. */
       async setQuality(quality) {
         if (state.destroyed || quality === state.quality) return;
-        const t = video.currentTime;
-        const wasPlaying = !video.paused;
-        const rate = video.playbackRate;
-        resetSource();
-        await load(quality, t);
-        if (state.destroyed) return;
-        // Un nuovo src riporta la velocità a defaultPlaybackRate.
-        video.defaultPlaybackRate = rate;
-        video.playbackRate = rate;
-        if (wasPlaying) video.play().catch(() => {});
+        await reload(quality);
+      },
+      /** Le lingue audio ({ id, lang, label, default }); vuoto se c'è solo quella del file. */
+      get audioTracks() { return audioTracks; },
+      /** L'id della lingua in uso. */
+      get audioTrack() { return state.audioTrack; },
+      /**
+       * Cambia lingua dal punto in cui si è. Dentro l'HLS con il gruppo delle
+       * lingue basta dirlo al player; dal file originale (che ha solo il suo
+       * audio) o dalla playlist di una sola lingua ('audio') si ricarica.
+       */
+      async setAudioTrack(id) {
+        if (state.destroyed || id === state.audioTrack || !audioTracks.some((t) => t.id === id)) return;
+        setAudioTrackState(id);
+        if (state.mode === 'hls' && state.quality !== 'audio') return selectAudioTrack();
+        // Dal file la qualità diventa 'auto': con un'altra lingua è il master.
+        await reload(state.quality === 'original' ? 'auto' : state.quality);
       },
       destroy() {
         state.destroyed = true;

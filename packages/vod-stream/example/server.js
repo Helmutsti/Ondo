@@ -1,7 +1,8 @@
 // Esempio minimo: node example/server.js /cartella/con/i/video
 // Poi apri http://localhost:8090 (anche dall'iPhone, con l'IP del computer).
 //
-// Ogni file della cartella è un video, con id = nome del file.
+// Ogni file della cartella è un video, con id = nome del file. Le altre lingue
+// audio sono file accanto al video: "Titolo.mp4" → "Titolo.it.m4a", "Titolo.en.opus".
 
 import http from 'node:http';
 import { createReadStream, readdirSync, statSync } from 'node:fs';
@@ -13,11 +14,22 @@ import { createVodStream } from '../src/server/index.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const videosDir = path.resolve(process.argv[2] ?? '.');
 const port = Number(process.env.PORT ?? 8090);
+const languageNames = new Intl.DisplayNames(['it'], { type: 'language' });
 
 const vod = createVodStream({
   resolveFile: async (id) => {
     const file = path.join(videosDir, path.basename(id));
     return file.startsWith(videosDir) ? file : null;
+  },
+  // Le lingue in più: <base del video>.<lingua>.m4a|opus, id = codice lingua.
+  resolveTracks: async (id) => {
+    const base = path.parse(path.basename(id)).name;
+    return readdirSync(videosDir).flatMap((f) => {
+      const m = /^(.+)\.([a-z]{2,3})\.(m4a|opus)$/.exec(f);
+      if (!m || m[1] !== base) return [];
+      const label = languageNames.of(m[2]);
+      return [{ id: m[2], lang: m[2], label: label.charAt(0).toUpperCase() + label.slice(1), file: path.join(videosDir, f) }];
+    });
   },
   cacheDir: path.join(os.tmpdir(), 'vod-stream-example'),
   log: console.log
