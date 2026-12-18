@@ -48,7 +48,7 @@ test('scanTracks con cartella del creator, ordinato per lingua', () => {
 });
 
 test('scanTracks con cartella illeggibile', () => {
-  assert.deepEqual(scanTracks('/non/esiste', 'X/A [id].mp4'), { audio: [], subtitles: [] });
+  assert.equal(scanTracks('/non/esiste', 'X/A [id].mp4'), null);
 });
 
 test('mergeTrackInfo: label, codec e auto da previous', () => {
@@ -68,4 +68,12 @@ test('mergeTrackInfo: label, codec e auto da previous', () => {
     ]
   });
   assert.equal(mergeTrackInfo(scan).subtitles[1].auto, false);
+});
+
+test('scanTracks: cartella illeggibile → null, distinto da «nessuna traccia»', () => {
+  const dir = tmp(['A [id1].mp4']);
+  try {
+    assert.equal(scanTracks(dir, 'Sparita/A [id1].mp4'), null);
+    assert.deepEqual(scanTracks(dir, 'A [id1].mp4'), { audio: [], subtitles: [] });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

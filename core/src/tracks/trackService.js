@@ -22,7 +22,10 @@ export function trackFilesOf(video) {
 export function applyTrackScan(video, videosDir) {
   const rel = video.download === DOWNLOAD_STATE.DOWNLOADED ? video.video?.localPath : null;
   if (!rel) return false;
-  const next = mergeTrackInfo(scanTracks(videosDir, rel), video.tracks);
+  const scan = scanTracks(videosDir, rel);
+  // cartella non leggibile adesso: meglio una scheda vecchia che svuotata
+  if (!scan) return false;
+  const next = mergeTrackInfo(scan, video.tracks);
   // scheda senza `tracks` (catalogo di prima) e nessuna traccia sul disco: non
   // c'è nulla da registrare, e non si segna come modificata ogni scheda
   if (!video.tracks && !next.audio.length && !next.subtitles.length) return false;

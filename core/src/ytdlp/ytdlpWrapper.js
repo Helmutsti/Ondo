@@ -436,7 +436,13 @@ function walkFiles(dir) {
 export function findDownloadedFiles(paths, videoId) {
   const marker = `[${videoId}]`;
   const videoDirFiles = existsSync(paths.videosDir) ? walkFiles(paths.videosDir) : [];
-  const matching = videoDirFiles.filter((f) => path.basename(f).includes(marker));
+  // Le tracce e i loro temporanei «<base>.<lingua>.__tmp.webm» (rimasti dopo
+  // un kill brusco) hanno lo stesso marker e un'estensione da video: non sono
+  // il video.
+  const matching = videoDirFiles.filter((f) => {
+    const name = path.basename(f);
+    return name.includes(marker) && !name.includes('.__tmp.') && !isTrackFile(name);
+  });
   const videoAbs = matching.find((f) => /\.(mp4|mkv|webm)$/i.test(f)) ?? null;
   const infoAbs = matching.find((f) => f.endsWith('.info.json')) ?? null;
 
@@ -477,6 +483,8 @@ export function cleanupFailedDownloadArtifacts(paths, videoId) {
     if (!base.includes(marker)) continue;
     // le tracce (audio/sottotitoli) sono file dell'utente, non scarti del video
     if (isTrackFile(base)) continue;
+    // i temporanei delle tracce invece sono scarti: un kill li lascia a metà
+    if (base.includes('.__tmp.')) { unlinkSync(full); continue; }
     if (base.endsWith('.part') || /\.(mp4|mkv|webm)$/i.test(base)) continue;
     unlinkSync(full);
   }

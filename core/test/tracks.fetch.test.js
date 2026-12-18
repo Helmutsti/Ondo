@@ -224,3 +224,63 @@ test('runTrackStep: interruzione nelle tracce non butta il video', async () => {
   assert.deepEqual(t.subtitles.map((s) => [s.lang, s.auto]), [['en', true]]);
   assert.deepEqual(readdirSync(dir).sort(), ['Titolo 100% [abc].en.vtt', 'Titolo 100% [abc].mp4']);
 });
+
+test('fetchTracks: all\'interruzione l\'errore porta con sé le tracce già finite', async () => {
+  const { paths } = library();
+  const ctrl = new AbortController();
+  const run = async (_paths, args) => {
+    if (args.includes('--write-auto-subs')) {
+      writeFileSync(outputOf(args).replace('%(ext)s', 'it.vtt'), 'WEBVTT\n');
+      return;
+    }
+    ctrl.abort();
+    throw new Error('aborted');
+  };
+  const plan = { audio: [], subtitles: [{ lang: 'it', code: 'it', auto: true }, { lang: 'de', code: 'de', auto: false }] };
+  const err = await fetchTracks({ paths, url: URL_VIDEO, videoRel: VIDEO_REL, plan, run, signal: ctrl.signal })
+    .then(() => null, (e) => e);
+  assert.ok(err);
+  assert.deepEqual(err.added, { audio: [], subtitles: [{ lang: 'it', auto: true }] });
+});
+
+test('runTrackStep: interrotto dopo un sottotitolo automatico, il flag resta', async () => {
+  const { paths } = library();
+  const ctrl = new AbortController();
+  const run = async (_paths, args) => {
+    if (args.includes('--write-auto-subs')) {
+      writeFileSync(outputOf(args).replace('%(ext)s', 'it.vtt'), 'WEBVTT\n');
+      return;
+    }
+    ctrl.abort();
+    throw new Error('aborted');
+  };
+  const wanted = (kind) => (kind === 'subtitles' ? ['it', 'de'] : []);
+  const infoDe = { ...info, subtitles: { ...info.subtitles, de: [{ ext: 'vtt' }] } };
+  const t = await runTrackStep(paths,
+    { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info: infoDe, signal: ctrl.signal },
+    { readCatalogFn: async () => ({ videos: {} }), wanted, run });
+  assert.deepEqual(t.subtitles.map((s) => [s.lang, s.auto]), [['it', true]]);
+});
+
+test('runTrackStep: col titolo cambiato le tracce passano al nuovo nome', async () => {
+  const { paths, dir } = library();
+  writeFileSync(join(dir, 'Vecchio [abc].it.m4a'), 'a');
+  writeFileSync(join(dir, 'Vecchio [abc].en.vtt'), 'v');
+  writeFileSync(join(dir, 'Vecchio [abc].de.vtt'), 'vecchio');
+  writeFileSync(join(dir, 'Titolo 100% [abc].de.vtt'), 'nuovo'); // già al nuovo nome: non si tocca
+  const previous = {
+    audio: [{ lang: 'it', file: 'Ch/Vecchio [abc].it.m4a' }],
+    subtitles: [
+      { lang: 'en', file: 'Ch/Vecchio [abc].en.vtt', auto: true },
+      { lang: 'de', file: 'Ch/Vecchio [abc].de.vtt', auto: false }
+    ]
+  };
+  const t = await runTrackStep(paths, { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info },
+    { readCatalogFn: async () => ({ videos: { abc: { tracks: previous } } }), wanted: () => [], run: async () => { throw new Error('non deve partire'); } });
+  assert.deepEqual(t.audio.map((a) => a.file), ['Ch/Titolo 100% [abc].it.m4a']);
+  assert.deepEqual(t.subtitles.map((s) => [s.file, s.auto]),
+    [['Ch/Titolo 100% [abc].de.vtt', false], ['Ch/Titolo 100% [abc].en.vtt', true]]);
+  assert.equal(readFileSync(join(dir, 'Titolo 100% [abc].de.vtt'), 'utf8'), 'nuovo');
+  assert.ok(!existsSync(join(dir, 'Vecchio [abc].it.m4a')));
+  assert.ok(!existsSync(join(dir, 'Vecchio [abc].en.vtt')));
+});

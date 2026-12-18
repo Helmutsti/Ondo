@@ -3,7 +3,7 @@ import { DOWNLOAD_STATE } from '../../catalog/catalogSchema.js';
 import { readMetadata } from '../../catalog/metadataStore.js';
 import { getPaths } from '../../config.js';
 import { resolveVideoInfo } from '../../ytdlp/ytdlpWrapper.js';
-import { scanTracks, assertLanguageCodes } from '../../tracks/sidecars.js';
+import { scanTracks, assertLanguageCodes, EMPTY_SCAN } from '../../tracks/sidecars.js';
 import { planTracks, fetchTracks, tracksAfterFetch } from '../../tracks/fetchTracks.js';
 
 const isLangList = (v) => Array.isArray(v) && v.every((l) => typeof l === 'string' && l);
@@ -11,8 +11,8 @@ const isLangList = (v) => Array.isArray(v) && v.every((l) => typeof l === 'strin
 // Aggiunge a mano audio e sottotitoli a un video già scaricato. Qui l'utente
 // chiede lingue precise, quindi a differenza del passaggio automatico un
 // fallimento totale è un errore del job (e le lingue che non vanno si leggono
-// nel log).
-export async function addTracksJob(params, { log, progress, signal }) {
+// nel log). `deps` (resolveInfo, run) sostituisce YouTube e yt-dlp solo nei test.
+export async function addTracksJob(params, { log, progress, signal }, { resolveInfo = resolveVideoInfo, run } = {}) {
   const { videoId } = params ?? {};
   if (!videoId) throw new Error('addTracks richiede il parametro "videoId"');
   const audio = params.audio ?? [];
@@ -39,7 +39,7 @@ export async function addTracksJob(params, { log, progress, signal }) {
   // salvati (senza `automatic_captions`: solo audio e sottotitoli del creator).
   let info;
   try {
-    info = (await resolveVideoInfo(video.webpageUrl)).raw;
+    info = (await resolveInfo(video.webpageUrl)).raw;
   } catch (err) {
     if (signal?.aborted) throw err;
     log(`⚠ YouTube non risponde (${err?.message ?? err}): uso i metadati salvati.`);
@@ -59,7 +59,7 @@ export async function addTracksJob(params, { log, progress, signal }) {
   });
 
   const paths = getPaths();
-  const scan = scanTracks(paths.videosDir, videoRel);
+  const scan = scanTracks(paths.videosDir, videoRel) ?? EMPTY_SCAN;
   const plan = planTracks({
     info,
     have: { audio: scan.audio.map((t) => t.lang), subtitles: scan.subtitles.map((t) => t.lang) },
@@ -72,20 +72,31 @@ export async function addTracksJob(params, { log, progress, signal }) {
     return { added: { audio: [], subtitles: [] }, failed: [] };
   }
 
-  const { added, failed } = await fetchTracks({
-    paths, url: video.webpageUrl, videoRel, plan, onLog: log, onProgress: progress, signal
-  });
+  let added = { audio: [], subtitles: [] };
+  let failed = [];
+  try {
+    ({ added, failed } = await fetchTracks({
+      paths, url: video.webpageUrl, videoRel, plan, onLog: log, onProgress: progress, signal,
+      ...(run && { run })
+    }));
+  } catch (err) {
+    // interruzione: fetchTracks dice cosa era già finito (vedi err.added)
+    if (err?.added) added = err.added;
+    throw err;
+  } finally {
+    // Si registra quanto è arrivato anche se qualcosa è fallito o l'utente ha
+    // fermato il job: altrimenti le tracce finite resterebbero invisibili fino
+    // al prossimo riavvio, e senza il flag «automatici».
+    await updateCatalog((cat) => {
+      const v = cat.videos[videoId];
+      if (!v) return;
+      v.tracks = tracksAfterFetch(paths.videosDir, videoRel, v.tracks, added);
+      v.updatedAt = new Date().toISOString();
+    });
+  }
   for (const f of failed) {
     log(`⚠ Traccia ${f.kind === 'audio' ? 'audio' : 'sottotitoli'} ${f.lang} non scaricata: ${f.error}`);
   }
-
-  // Si registra quanto è arrivato anche se qualcosa è fallito.
-  await updateCatalog((cat) => {
-    const v = cat.videos[videoId];
-    if (!v) return;
-    v.tracks = tracksAfterFetch(paths.videosDir, videoRel, v.tracks, added);
-    v.updatedAt = new Date().toISOString();
-  });
 
   const total = added.audio.length + added.subtitles.length;
   if (!total) throw new Error('Nessuna traccia scaricata: ' + failed.map((f) => `${f.lang} (${f.error})`).join('; '));

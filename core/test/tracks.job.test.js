@@ -47,3 +47,44 @@ test('planTracks scarta lingue con codici non validi', async () => {
   assert.deepEqual(plan.audio.map((a) => a.lang), ['fr']);
   assert.deepEqual(plan.subtitles.map((a) => a.lang), ['fr']);
 });
+
+test('addTracks interrotto: le tracce finite prima dello stop finiscono nel catalogo', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = mkdtempSync(path.join(tmpdir(), 'ondo-job-lib-'));
+  const { initLibrary, setLibraryOverride } = await import('../src/library.js');
+  initLibrary(dir);
+  setLibraryOverride(dir);
+  const { updateCatalog, readCatalog } = await import('../src/catalog/catalogStore.js');
+  const rel = 'Ch/T [v1].mp4';
+  mkdirSync(path.join(dir, 'videos', 'Ch'), { recursive: true });
+  writeFileSync(path.join(dir, 'videos', rel), 'x');
+  await updateCatalog((cat) => {
+    cat.videos.v1 = {
+      id: 'v1', download: 'downloaded', presence: 'present', sources: [], title: 'T',
+      channel: { id: 'c', name: 'Ch' }, webpageUrl: 'https://www.youtube.com/watch?v=v1',
+      video: { localPath: rel }, tracks: { audio: [], subtitles: [] }
+    };
+  });
+  const info = {
+    language: 'en',
+    formats: [],
+    subtitles: { de: [{ ext: 'vtt' }] },
+    automatic_captions: { it: [{ ext: 'vtt' }] }
+  };
+  const ctrl = new AbortController();
+  const run = async (_paths, args) => {
+    if (args.includes('--write-auto-subs')) {
+      const out = args[args.indexOf('-o') + 1].replace(/%%/g, '%');
+      writeFileSync(out.replace('%(ext)s', 'it.vtt'), 'WEBVTT\n');
+      return;
+    }
+    ctrl.abort();
+    throw new Error('aborted');
+  };
+  await assert.rejects(addTracksJob({ videoId: 'v1', audio: [], subtitles: ['it', 'de'] },
+    { ...ctx, signal: ctrl.signal }, { resolveInfo: async () => ({ raw: info }), run }));
+  const v = (await readCatalog()).videos.v1;
+  assert.deepEqual(v.tracks.subtitles.map((s) => [s.lang, s.auto, s.file]), [['it', true, 'Ch/T [v1].it.vtt']]);
+});

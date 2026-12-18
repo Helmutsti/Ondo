@@ -1,14 +1,14 @@
 // Scarica le tracce extra (audio doppiato, sottotitoli) accanto a un video già
 // in libreria. Ogni traccia è un'invocazione di yt-dlp a sé: una lingua che
 // fallisce non deve portarsi dietro le altre, né il video.
-import { readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runYtdlp, baseYtdlpArgs } from '../ytdlp/ytdlpWrapper.js';
 import { readCatalog } from '../catalog/catalogStore.js';
 import { wantedLanguages } from './languages.js';
 import { originalAudioLang, availableAudio, pickSubtitle } from './available.js';
-import { trackRelPath, scanTracks, mergeTrackInfo, LANG_CODE_RE } from './sidecars.js';
+import { trackRelPath, scanTracks, mergeTrackInfo, LANG_CODE_RE, EMPTY_SCAN } from './sidecars.js';
 import { cleanAutoVtt } from './vtt.js';
 
 /**
@@ -159,6 +159,9 @@ export async function fetchTracks({ paths, url, videoRel, plan, onLog = () => {}
       removeTmp(item.lang);
       if (signal?.aborted) {
         removeTmp(null);
+        // chi registra le tracce nel catalogo deve sapere quali sono finite
+        // prima dello stop: dal disco non si vede se un sottotitolo è automatico
+        if (err && typeof err === 'object') err.added = added;
         throw err;
       }
       failed.push({ kind, lang: item.lang, error: err?.message ?? String(err) });
@@ -180,7 +183,31 @@ export function tracksAfterFetch(videosDir, videoRel, previousTracks, added) {
       ...fresh
     ]
   };
-  return mergeTrackInfo(scanTracks(videosDir, videoRel), previous);
+  return mergeTrackInfo(scanTracks(videosDir, videoRel) ?? EMPTY_SCAN, previous);
+}
+
+/**
+ * Le tracce di un video riscaricato con un titolo diverso (es. «Elimina e
+ * ri-scarica» dopo un cambio di titolo su YouTube) hanno ancora il vecchio
+ * nome: la scansione, che cerca per nome, non le vedrebbe più e resterebbero
+ * orfane. Si portano sul nome nuovo; se lì c'è già un file, vince quello.
+ */
+export function renameTracksToVideo(videosDir, videoRel, previousTracks, onLog = () => {}) {
+  for (const t of [...(previousTracks?.audio ?? []), ...(previousTracks?.subtitles ?? [])]) {
+    if (!t?.file || !LANG_CODE_RE.test(t.lang ?? '')) continue;
+    const ext = path.extname(t.file).slice(1).toLowerCase();
+    let to;
+    try { to = trackRelPath(videoRel, t.lang, ext); } catch { continue; }
+    if (to === t.file) continue;
+    const fromAbs = path.join(videosDir, t.file);
+    const toAbs = path.join(videosDir, to);
+    if (!existsSync(fromAbs) || existsSync(toAbs)) continue;
+    try {
+      renameSync(fromAbs, toAbs);
+    } catch (err) {
+      onLog(`⚠ Traccia ${t.file} non rinominata: ${err?.message ?? String(err)}`);
+    }
+  }
 }
 
 /**
@@ -196,8 +223,9 @@ export async function addTracksAfterDownload(paths, { videoId, url, videoRel, in
     const catalog = await readCatalogFn();
     const video = catalog?.videos?.[videoId];
     previous = video?.tracks;
+    renameTracksToVideo(paths.videosDir, videoRel, previous, onLog);
     const excluded = video?.tracksExcluded ?? { audio: [], subtitles: [] };
-    const scan = scanTracks(paths.videosDir, videoRel);
+    const scan = scanTracks(paths.videosDir, videoRel) ?? EMPTY_SCAN;
     const have = { audio: scan.audio.map((t) => t.lang), subtitles: scan.subtitles.map((t) => t.lang) };
     const plan = planTracks({
       info,
@@ -241,6 +269,7 @@ export async function runTrackStep(paths, opts, deps = {}) {
     try {
       previous = (await (deps.readCatalogFn ?? readCatalog)())?.videos?.[opts.videoId]?.tracks;
     } catch { /* senza catalogo si perde solo il flag «automatici» */ }
-    return tracksAfterFetch(paths.videosDir, opts.videoRel, previous, { audio: [], subtitles: [] });
+    // err.added: le tracce finite prima dello stop (vedi fetchTracks)
+    return tracksAfterFetch(paths.videosDir, opts.videoRel, previous, err?.added ?? { audio: [], subtitles: [] });
   }
 }

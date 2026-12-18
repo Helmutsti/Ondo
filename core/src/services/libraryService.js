@@ -4,7 +4,7 @@ import { getPaths } from '../config.js';
 import { readCatalog, updateCatalog } from '../catalog/catalogStore.js';
 import { DOWNLOAD_STATE } from '../catalog/catalogSchema.js';
 import { trackFilesOf, applyTrackScan } from '../tracks/trackService.js';
-import { trackRelPath, scanTracks } from '../tracks/sidecars.js';
+import { trackRelPath, scanTracks, EMPTY_SCAN } from '../tracks/sidecars.js';
 import { deleteMetadata } from '../catalog/metadataStore.js';
 
 // yt-dlp non ricontrolla mai se il file esiste ancora: `--download-archive`
@@ -85,7 +85,7 @@ export async function removeVideoFromLibrary(id, { deleteFiles = false } = {}) {
       }
       // anche le tracce accanto al video: senza di lui non servono a niente
       // Il disco fa fede: oltre a quelle in catalogo, anche quelle aggiunte a mano.
-      const onDisk = videoRel ? scanTracks(paths.videosDir, videoRel) : { audio: [], subtitles: [] };
+      const onDisk = (videoRel && scanTracks(paths.videosDir, videoRel)) || EMPTY_SCAN;
       const trackRels = new Set([...trackFilesOf(video), ...onDisk.audio.map((t) => t.file), ...onDisk.subtitles.map((t) => t.file)]);
       for (const trackRel of trackRels) {
         const abs = path.join(paths.videosDir, trackRel);
@@ -369,7 +369,7 @@ export async function reorganizeLibrary({ dryRun = false } = {}) {
     }
     // Le tracce seguono il video sul nuovo nome. Si cercano sul disco (non nel
     // catalogo) così si spostano anche quelle aggiunte a mano.
-    const found = scanTracks(paths.videosDir, m.from);
+    const found = scanTracks(paths.videosDir, m.from) ?? EMPTY_SCAN;
     for (const t of [...found.audio, ...found.subtitles]) {
       const trackTo = path.join(paths.videosDir, trackRelPath(m.to, t.lang, path.extname(t.file).slice(1)));
       const trackFrom = path.join(paths.videosDir, t.file);

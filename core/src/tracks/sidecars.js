@@ -32,6 +32,12 @@ export function trackRelPath(videoRel, lang, ext) {
   return videoRel.slice(0, videoRel.length - extname(videoRel).length) + `.${lang}.${ext}`;
 }
 
+// Ritorna null se la cartella non si legge: su un disco condiviso con Docker
+// un ENOENT passeggero capita (vedi walkFiles in ytdlpWrapper.js), e
+// scambiarlo per «nessuna traccia» farebbe sparire le tracce dal catalogo.
+// Chi deve solo elencare usa `?? EMPTY_SCAN`; chi riallinea il catalogo salta.
+export const EMPTY_SCAN = Object.freeze({ audio: Object.freeze([]), subtitles: Object.freeze([]) });
+
 export function scanTracks(videosDir, videoRel) {
   const out = { audio: [], subtitles: [] };
   const rel = videoRel.replace(/\\/g, '/');
@@ -42,7 +48,7 @@ export function scanTracks(videosDir, videoRel) {
   try {
     names = readdirSync(join(videosDir, folder));
   } catch {
-    return out; // cartella sparita o illeggibile: nessuna traccia, non un errore
+    return null; // cartella sparita o illeggibile: non si sa, non «nessuna»
   }
   for (const name of names) {
     // ._* sono i file AppleDouble che macOS lascia su volumi esterni

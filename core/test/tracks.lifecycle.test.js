@@ -69,6 +69,30 @@ test('findDownloadedFiles non scambia una traccia per il video', () => {
   assert.equal(r.infoFile, 'X [id].info.json');
 });
 
+test('cartella illeggibile (ENOENT transitorio): le tracce in catalogo restano', () => {
+  const { videosDir } = lib([]);
+  const tracks = { audio: [], subtitles: [{ lang: 'it', file: 'Ch/X [id].it.vtt', auto: true, label: 'Italiano (automatici)' }] };
+  const video = { download: 'downloaded', video: { localPath: 'Ch/X [id].mp4' }, tracks: structuredClone(tracks) };
+  assert.equal(applyTrackScan(video, videosDir), false);
+  assert.deepEqual(video.tracks, tracks);
+});
+
+test('findDownloadedFiles ignora un temporaneo di traccia rimasto dopo un kill', () => {
+  const paths = lib(['X [id].it.__tmp.webm', 'X [id].mp4', 'X [id].info.json']);
+  assert.equal(findDownloadedFiles(paths, 'id').videoFile, 'X [id].mp4');
+  const solo = lib(['X [id].it.__tmp.webm']);
+  assert.equal(findDownloadedFiles(solo, 'id').videoFile, null);
+});
+
+test('cleanup di un download fallito toglie i temporanei delle tracce', () => {
+  const paths = lib(['X [id].it.__tmp.webm', 'X [id].it.__tmp.m4a.part', 'X [id].it.vtt', 'X [id].webm.part']);
+  cleanupFailedDownloadArtifacts(paths, 'id');
+  assert.ok(!existsSync(path.join(paths.videosDir, 'X [id].it.__tmp.webm')));
+  assert.ok(!existsSync(path.join(paths.videosDir, 'X [id].it.__tmp.m4a.part')));
+  assert.ok(existsSync(path.join(paths.videosDir, 'X [id].it.vtt')));
+  assert.ok(existsSync(path.join(paths.videosDir, 'X [id].webm.part')));
+});
+
 let core;
 let dir;
 before(async () => {

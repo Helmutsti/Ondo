@@ -9,7 +9,8 @@ import { recordDownloadFailure } from '../../services/presenceService.js';
 // concetto di coda "pending" è sparito col modello a flag ortogonali: non si
 // scansiona più il catalogo per stato, si scarica esattamente ciò che è stato
 // scelto. Salta gli id già scaricati o in download; l'ordine è quello passato.
-export async function downloadPendingJob(params, { log, progress, signal }) {
+// `deps.download` sostituisce downloadVideo solo nei test.
+export async function downloadPendingJob(params, { log, progress, signal }, { download = downloadVideo } = {}) {
   const requestedIds = Array.isArray(params?.videoIds) ? params.videoIds : [];
 
   const catalog = await readCatalog();
@@ -32,6 +33,14 @@ export async function downloadPendingJob(params, { log, progress, signal }) {
   let skipped = 0;
 
   for (const requested of candidates) {
+    // Uno stop arrivato durante le tracce non fa fallire il video (che resta
+    // scaricato, vedi runTrackStep): senza questo controllo il ciclo
+    // prenderebbe il video dopo e lo farebbe partire con un segnale già
+    // interrotto, segnandolo «fallito» senza che sia mai partito.
+    if (signal?.aborted) {
+      log(`Lotto interrotto dall'utente: ${candidates.length - results.length - skipped} video rimasti non avviati.`);
+      break;
+    }
     // Presa in carico atomica (M75), **una per volta e dentro il ciclo**, non in
     // blocco prima di partire: marcare subito tutto il lotto `downloading`
     // mostrerebbe venti video "in corso" quando ne sta scaricando uno solo, e
@@ -50,7 +59,7 @@ export async function downloadPendingJob(params, { log, progress, signal }) {
     log(`--- ${id}: ${candidate.title ?? '(titolo sconosciuto)'} ---`);
 
     try {
-      const fields = await downloadVideo(id, candidate.webpageUrl, { onLog: log, onProgress: progress, signal });
+      const fields = await download(id, candidate.webpageUrl, { onLog: log, onProgress: progress, signal });
       await updateCatalog((cat) => {
         Object.assign(cat.videos[id], fields, {
           download: DOWNLOAD_STATE.DOWNLOADED,
