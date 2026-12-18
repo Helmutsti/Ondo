@@ -5,8 +5,6 @@ import { updateCatalog } from '../catalog/catalogStore.js';
 import { DOWNLOAD_STATE } from '../catalog/catalogSchema.js';
 import { scanTracks, mergeTrackInfo } from './sidecars.js';
 
-const EMPTY = () => ({ audio: [], subtitles: [] });
-
 // Percorsi (relativi a videosDir) di tutti i file traccia di un video.
 export function trackFilesOf(video) {
   const t = video?.tracks;
@@ -15,11 +13,13 @@ export function trackFilesOf(video) {
 
 // Il disco fa fede: rilegge le tracce accanto al video e le riallinea alla
 // scheda, tenendo solo ciò che dal file non si vede (etichetta, «automatici»).
-// Senza un video scaricato non c'è un nome base da cui cercarle. Ritorna se
-// la scheda è cambiata.
+// Un video non scaricato resta com'è: i file delle tracce sono ancora sul
+// disco (es. dopo «Elimina e ri-scarica») e al prossimo download devono
+// ritrovare label e auto. Ritorna se la scheda è cambiata.
 export function applyTrackScan(video, videosDir) {
   const rel = video.download === DOWNLOAD_STATE.DOWNLOADED ? video.video?.localPath : null;
-  const next = rel ? mergeTrackInfo(scanTracks(videosDir, rel), video.tracks) : EMPTY();
+  if (!rel) return false;
+  const next = mergeTrackInfo(scanTracks(videosDir, rel), video.tracks);
   if (JSON.stringify(next) === JSON.stringify(video.tracks ?? null)) return false;
   video.tracks = next;
   return true;

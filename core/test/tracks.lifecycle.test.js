@@ -34,11 +34,17 @@ test('reconcile rileva tracce aggiunte a mano e tiene label/auto', () => {
   assert.equal(trackFilesOf(video).length, 3);
 });
 
-test('senza video scaricato le tracce sono vuote', () => {
-  const { videosDir } = lib([]);
-  const video = { download: 'none', video: { localPath: null }, tracks: { audio: [{ lang: 'it', file: 'a' }], subtitles: [] } };
-  assert.equal(applyTrackScan(video, videosDir), true);
-  assert.deepEqual(video.tracks, { audio: [], subtitles: [] });
+test('video non scaricato: tracce intatte; riscaricato, auto resta', () => {
+  const { videosDir } = lib(['Ch/X [id].it.vtt']);
+  const tracks = { audio: [], subtitles: [{ lang: 'it', file: 'Ch/X [id].it.vtt', auto: true, label: 'Italiano (automatici)' }] };
+  const video = { download: 'none', video: { localPath: null }, tracks: structuredClone(tracks) };
+  assert.equal(applyTrackScan(video, videosDir), false);
+  assert.deepEqual(video.tracks, tracks);
+  video.download = 'downloaded';
+  video.video.localPath = 'Ch/X [id].mp4';
+  applyTrackScan(video, videosDir);
+  assert.equal(video.tracks.subtitles[0].auto, true);
+  assert.equal(video.tracks.subtitles[0].label, 'Italiano (automatici)');
 });
 
 test('cleanup di un download fallito non tocca le tracce', () => {
