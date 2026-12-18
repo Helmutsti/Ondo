@@ -350,6 +350,7 @@ export {
   trackRelPath,
   scanTracks,
   mergeTrackInfo,
+  assertLanguageCodes,
   cleanAutoVtt,
   applyTrackScan,
   removeTrack,
