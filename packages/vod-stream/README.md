@@ -179,7 +179,7 @@ Il player restituito ha `quality`, `qualities` (quelle che si possono chiedere, 
 
 **Solo audio** (`'audio'`): `<id>/audio/index.m3u8`, AAC senza video, fuori dal master perché l'adattivo non lo scelga da sé. Non si converte il video, quindi parte subito e il server quasi non lavora.
 
-**Lingue audio** (se il server ha `resolveTracks` e il video ha tracce extra): il player ha anche `audioTracks` (quelle di `info.audioTracks`: `{ id, lang, label, default }`), `audioTrack` (l'id in uso, all'inizio `'orig'`) e `setAudioTrack(id)`, che cambia lingua dal punto in cui si è, in pausa o in riproduzione com'era.
+**Lingue audio** (se il server ha `resolveTracks` e il video ha tracce extra): il player ha anche `audioTracks` (quelle di `info.audioTracks`: `{ id, lang, label, default }`), `audioTrack` (l'id in uso, all'inizio la traccia predefinita, di solito `'orig'`) e `setAudioTrack(id)`, che cambia lingua dal punto in cui si è, in pausa o in riproduzione com'era.
 
 ```js
 // un menu delle lingue, solo se ce ne sono
@@ -194,6 +194,8 @@ menu.onchange = async () => {
 - Il file originale ha solo il suo audio: con un'altra lingua si passa a HLS (`master.m3u8`) e `'original'` sparisce da `qualities` finché non si torna a `'orig'`.
 - Dentro l'HLS il cambio non ricarica niente: hls.js (`hls.audioTrack`) o Safari (`video.audioTracks`) scelgono la traccia del gruppo `aud`.
 - Una qualità fissa usa `master-<qualità>.m3u8` e `'audio'` usa `a-<lingua>/index.m3u8`: restano nella lingua scelta.
+- Se il player non trova la lingua chiesta tra le sue tracce, resta su quella che ha (`audioTrack` non cambia, `onAudioTrackChange` non scatta) e lo scrive con `console.warn`.
+- Cambi uno sopra l'altro (lingua, poi subito qualità) valgono per l'ultimo: un caricamento superato non monta la sua sorgente.
 - Senza HLS possibile (né nativo né `loadHls`) `audioTracks` è vuoto. Senza tracce extra non cambia niente rispetto a sopra.
 
 Le decisioni (quale sorgente per una qualità e una lingua, quali qualità offrire, quale traccia del player è una lingua) sono esportate come funzioni pure — `chooseSource`, `listQualities`, `findTrackIndex` — e provate in `test/client-audio.test.js`.

@@ -105,3 +105,98 @@ test('findTrackIndex: due tracce con lo stesso nome si distinguono per lingua', 
   const player = [{ name: 'Originale', lang: 'en' }, { name: 'Doppiaggio', lang: 'it' }, { name: 'Doppiaggio', lang: 'fr' }];
   assert.equal(findTrackIndex(player, tracks, 'b'), 2);
 });
+
+// ── attachVideo con un <video> e un hls.js finti: cambi sovrapposti.
+
+import { attachVideo } from '../src/client/index.js';
+
+const INFO = {
+  mimeType: 'video/mp4; codecs="avc1.64001f, mp4a.40.2"', container: 'video/mp4', videoCodec: 'h264',
+  renditions: [{ name: '360p' }, { name: '720p' }], masterPlaylist: 'master.m3u8', audioPlaylist: 'audio/index.m3u8',
+  audioTracks: TRACKS
+};
+
+function fakeVideo() {
+  const listeners = new Map();
+  return {
+    src: '', currentTime: 10, paused: true, playbackRate: 1, defaultPlaybackRate: 1, videoWidth: 640, error: null,
+    canPlayType: (t) => (t.startsWith('video/mp4') ? 'probably' : ''), // niente HLS nativo: Chrome
+    addEventListener(t, fn) { listeners.set(fn, t); },
+    removeEventListener(t, fn) { listeners.delete(fn); },
+    removeAttribute(a) { if (a === 'src') this.src = ''; },
+    load() {}, play: async () => {},
+    listenerTypes: () => [...listeners.values()]
+  };
+}
+
+// Un hls.js finto: conta le istanze vive; loadHls si risolve a comando.
+function fakeHls() {
+  const alive = new Set();
+  class Hls {
+    static Events = { ERROR: 'error', AUDIO_TRACKS_UPDATED: 'audioTracksUpdated' };
+    static isSupported() { return true; }
+    constructor() { this.audioTracks = []; this.audioTrack = -1; this.handlers = {}; alive.add(this); }
+    on(e, fn) { this.handlers[e] = fn; }
+    loadSource(url) { this.url = url; }
+    attachMedia() {}
+    destroy() { alive.delete(this); }
+  }
+  const pending = [];
+  const loadHls = () => new Promise((resolve) => pending.push(() => resolve(Hls)));
+  return { alive, loadHls, resolveAll: () => pending.splice(0).forEach((r) => r()) };
+}
+
+async function attachFake(opts = {}) {
+  globalThis.fetch = async () => ({ ok: true, json: async () => INFO });
+  const video = fakeVideo();
+  const h = fakeHls();
+  const player = await attachVideo(video, { infoUrl: 'http://h/stream/v/info.json', directUrl: 'http://h/files/v.mp4', loadHls: h.loadHls, ...opts });
+  return { video, h, player };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('due cambi sovrapposti: un solo hls.js vivo, quello dell\'ultimo', async () => {
+  const { h, player } = await attachFake();
+  assert.equal(player.mode, 'direct');
+  const a = player.setAudioTrack('it');   // dal file al master: aspetta loadHls
+  const b = player.setQuality('720p');    // intanto un'altra richiesta
+  await tick();
+  h.resolveAll();
+  await Promise.all([a, b]);
+  assert.equal(h.alive.size, 1);
+  assert.equal([...h.alive][0].url, 'http://h/stream/v/master-720p.m3u8');
+  assert.equal(player.quality, '720p');
+});
+
+test('lingua e subito ritorno all\'originale: resta il file, nessun hls.js', async () => {
+  const { video, h, player } = await attachFake();
+  const a = player.setAudioTrack('it');
+  const b = player.setAudioTrack('orig'); // torna al file subito, senza loadHls
+  await tick();
+  h.resolveAll();
+  await Promise.all([a, b]);
+  assert.equal(h.alive.size, 0);
+  assert.equal(player.mode, 'direct');
+  assert.equal(video.src, 'http://h/files/v.mp4');
+  assert.equal(player.audioTrack, 'orig');
+});
+
+test('lingua che il player non elenca: si torna alla precedente senza avvisare', async () => {
+  const seen = [];
+  const { h, player } = await attachFake({ onAudioTrackChange: (id) => seen.push(id) });
+  const q = player.setQuality('720p');
+  await tick();
+  h.resolveAll();
+  await q;
+  const hls = [...h.alive][0];
+  hls.audioTracks = [{ name: 'Originale', lang: 'en' }, { name: 'Altro', lang: 'de' }, { name: 'Altro2', lang: 'fr' }];
+  hls.handlers.audioTracksUpdated();
+  const warn = console.warn;
+  const warned = [];
+  console.warn = (m) => warned.push(m);
+  try { await player.setAudioTrack('it'); } finally { console.warn = warn; }
+  assert.equal(player.audioTrack, 'orig');
+  assert.equal(hls.audioTrack, 0); // resta sull'originale scelta all'annuncio delle tracce
+  assert.deepEqual(seen, []);
+  assert.equal(warned.length, 1);
+});
