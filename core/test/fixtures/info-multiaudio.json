@@ -1,0 +1,19 @@
+{
+  "id": "0e3GPea1Tyg",
+  "language": "en",
+  "formats": [
+    { "format_id": "140-23", "language": "en-US", "language_preference": 10, "format_note": "English (US) original (default), medium", "acodec": "mp4a.40.2", "vcodec": "none", "ext": "m4a" },
+    { "format_id": "140-drc", "language": "en-US", "language_preference": -1, "format_note": "English (US) original (default), medium, DRC", "acodec": "mp4a.40.2", "vcodec": "none", "ext": "m4a" },
+    { "format_id": "140-16", "language": "it", "language_preference": -1, "format_note": "Italiano - dubbed, medium", "acodec": "mp4a.40.2", "vcodec": "none", "ext": "m4a" },
+    { "format_id": "251-17", "language": "it", "language_preference": -1, "format_note": "Italiano - dubbed, medium", "acodec": "opus", "vcodec": "none", "ext": "webm" },
+    { "format_id": "251-23", "language": "en-US", "language_preference": 10, "format_note": "English (US) original (default), medium", "acodec": "opus", "vcodec": "none", "ext": "webm" },
+    { "format_id": "137", "language": null, "format_note": "1080p", "acodec": "none", "vcodec": "avc1.640028", "ext": "mp4" }
+  ],
+  "subtitles": {},
+  "automatic_captions": {
+    "en-orig": [{ "ext": "vtt", "protocol": "m3u8_native" }],
+    "en": [{ "ext": "vtt", "protocol": "m3u8_native" }],
+    "it": [{ "ext": "vtt", "protocol": "m3u8_native" }],
+    "de": [{ "ext": "vtt", "protocol": "m3u8_native" }]
+  }
+}

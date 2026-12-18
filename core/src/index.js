@@ -79,6 +79,12 @@ import {
   setLanguages,
   wantedLanguages
 } from './tracks/languages.js';
+import {
+  originalAudioLang,
+  availableAudio,
+  pickSubtitle,
+  availableSubtitles
+} from './tracks/available.js';
 import { onJobNote } from './jobs/jobManager.js';
 
 // interruptible (M51): solo i due job di download vero e proprio (lunghi,
@@ -222,6 +228,10 @@ export {
   getLanguages,
   setLanguages,
   wantedLanguages,
+  originalAudioLang,
+  availableAudio,
+  pickSubtitle,
+  availableSubtitles,
   // download one-off di un singolo video, senza passare da una fonte
   prepareSingleVideoDownload,
   // M55: analisi del ri-download di un video già in catalogo (scelta audio)
