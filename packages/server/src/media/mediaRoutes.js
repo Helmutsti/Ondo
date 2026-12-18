@@ -41,6 +41,16 @@ export function mountMediaRoutes(app) {
         return null;
       }
     },
+    // Le altre lingue scaricate accanto al video ("Titolo [id].it.m4a"): il
+    // player le cambia da dentro l'HLS. Un file sparito dal disco si salta qui,
+    // e un errore del catalogo vale "nessuna traccia" (vod-stream lo registra).
+    resolveTracks: async (id) => {
+      const video = await getVideo(id);
+      const { videosDir } = getPaths();
+      return (video.tracks?.audio ?? [])
+        .map((t) => ({ id: t.lang, lang: t.lang, label: t.label, file: path.join(videosDir, t.file) }))
+        .filter((t) => existsSync(t.file));
+    },
     cacheDir: path.join(scratchRoot() ?? path.join(os.tmpdir(), 'ondo'), 'stream'),
     ffmpegPath: tool('ffmpeg'),
     ffprobePath: tool('ffprobe'),

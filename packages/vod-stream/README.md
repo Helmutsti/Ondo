@@ -93,17 +93,31 @@ Sotto il punto di montaggio, con `<id>` codificato con `encodeURIComponent`:
 
 | Rotta | Contenuto |
 |---|---|
-| `GET <id>/info.json` | `{ duration, container, mimeType, videoCodec, audioCodec, width, height, fps, renditions[], masterPlaylist, audioPlaylist }` |
+| `GET <id>/info.json` | `{ duration, container, mimeType, videoCodec, audioCodec, width, height, fps, renditions[], masterPlaylist, audioPlaylist, audioTracks[] }` |
 | `GET <id>/master.m3u8` | Playlist principale, una variante per qualità. La prima è quella di partenza. |
 | `GET <id>/<qualità>/index.m3u8` | Playlist VOD completa di una qualità. |
 | `GET <id>/<qualità>/<n>.ts` | Segmento `n` (MPEG-TS, H.264 + AAC), prodotto se non è in cache. |
 | `GET <id>/audio/index.m3u8` | Solo l'audio (AAC), segmenti in `<id>/audio/<n>.ts`. Fuori dal master. |
+
+#### Tracce audio alternative
+
+Con l'opzione `resolveTracks` un video può avere altre lingue in file a parte (es. `Titolo.it.m4a`). Se ne ha almeno una:
+
+| Rotta | Contenuto |
+|---|---|
+| `GET <id>/master.m3u8` | Dichiara il gruppo audio `aud` (`#EXT-X-MEDIA:TYPE=AUDIO`): prima `orig`, l'audio del file (`DEFAULT=YES`), poi una voce per traccia. Le varianti puntano a `<qualità>-v/index.m3u8` con `AUDIO="aud"`. |
+| `GET <id>/master-<qualità>.m3u8` | Una sola variante più il gruppo audio: la qualità fissa che tiene la lingua scelta (anche su Safari). |
+| `GET <id>/<qualità>-v/…` | Come `<qualità>/`, ma video senza audio. |
+| `GET <id>/a-<traccia>/…` | Solo audio (AAC) di una traccia, sulla stessa griglia dei segmenti video. `a-orig/` è l'audio del file. Una traccia più corta del video si allunga con silenzio. |
+
+`info.json` le elenca in `audioTracks: [{ id, lang, label, default }]` (`lang` dell'originale: il tag del flusso, o `null`). Senza tracce extra `audioTracks` è vuoto, le rotte qui sopra rispondono 404 e il master è quello di sempre.
 
 ### Opzioni
 
 | Opzione | Predefinito | |
 |---|---|---|
 | `resolveFile(id)` | — obbligatoria | Percorso assoluto del file, o `null` → 404. |
+| `resolveTracks(id)` | nessuna | Tracce audio extra: `[{ id, lang, label, file }]` (`id` per gli URL, `[A-Za-z0-9_-]`; `file` assoluto). File mancanti, id non validi o un errore valgono «nessuna traccia»: l'originale si riproduce comunque. |
 | `cacheDir` | — obbligatoria | Cartella dei segmenti. Su disco locale. |
 | `ffmpegPath`, `ffprobePath` | `'ffmpeg'`, `'ffprobe'` | |
 | `segmentSeconds` | `4` | Durata di un segmento. Più corto = salti più rapidi, più richieste. |
@@ -197,7 +211,7 @@ Misure su un Mac Apple Silicon (4 core usati da ffmpeg), sorgente **AV1 1080p60*
 
 ## Limiti
 
-- **Audio:** si converte sempre in AAC stereo; il multicanale diventa stereo. Si usa la prima traccia audio, niente sottotitoli.
+- **Audio:** si converte sempre in AAC stereo; il multicanale diventa stereo. Si usa la prima traccia audio del file (le altre lingue solo da file a parte, con `resolveTracks`), niente sottotitoli.
 - **HDR:** i file HDR/10 bit diventano SDR 8 bit senza tone mapping (colori più spenti).
 - **Senza B-frame:** necessari perché i segmenti di conversioni diverse abbiano timestamp coerenti. Il bitrate sale un po', in cambio la codifica è più veloce.
 - **Una sola macchina:** sessioni e cache sono in memoria e su disco locale. Con più istanze dietro un bilanciatore serve un'affinità per video.

@@ -10,7 +10,7 @@ function run(ffprobePath, file) {
   return new Promise((resolve, reject) => {
     const args = [
       '-v', 'error',
-      '-show_entries', 'format=format_name,duration:stream=index,codec_type,codec_name,profile,level,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic',
+      '-show_entries', 'format=format_name,duration:stream=index,codec_type,codec_name,profile,level,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_tags=language:stream_disposition=attached_pic',
       '-of', 'json', file
     ];
     const child = spawn(ffprobePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -66,6 +66,21 @@ function containerMime(formatName, ext) {
   return `video/${ext || 'mp4'}`;
 }
 
+// La lingua del flusso audio, come tag BCP 47 (quello che vuole HLS in
+// LANGUAGE): i contenitori la scrivono in ISO 639-2 ("eng", "ita"), e per le
+// lingue che hanno un codice di due lettere quello è il tag corretto. "und" =
+// non dichiarata.
+const ISO639_2_TO_1 = {
+  eng: 'en', ita: 'it', fra: 'fr', fre: 'fr', deu: 'de', ger: 'de', spa: 'es', por: 'pt',
+  rus: 'ru', jpn: 'ja', kor: 'ko', zho: 'zh', chi: 'zh', ara: 'ar', hin: 'hi', nld: 'nl',
+  dut: 'nl', pol: 'pl', tur: 'tr', swe: 'sv', ukr: 'uk', ell: 'el', gre: 'el', ces: 'cs', cze: 'cs'
+};
+function languageTag(raw) {
+  const code = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!code || code === 'und') return null;
+  return ISO639_2_TO_1[code] ?? code;
+}
+
 /** Un lettore con cache per percorso: un file già letto e non cambiato non si rilegge. */
 export function createProber(ffprobePath) {
   const cache = new Map();
@@ -100,7 +115,8 @@ export function createProber(ffprobePath) {
       width: video.width ?? null,
       height: video.height ?? null,
       fps: frameRate(video.avg_frame_rate) ?? frameRate(video.r_frame_rate),
-      hasAudio: !!audio
+      hasAudio: !!audio,
+      audioLanguage: languageTag(audio?.tags?.language)
     };
     cache.set(file, { key, info });
     return info;

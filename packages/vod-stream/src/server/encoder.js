@@ -68,20 +68,28 @@ export function createEncoder(opts) {
     // cadono sulla stessa griglia. Con i B-frame ffmpeg ritarda di due
     // fotogrammi solo le prime, e dove due conversioni si incontrano il player
     // salterebbe. Costa un po' di bitrate, e in cambio si codifica più in fretta.
-    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', start.toFixed(3), '-i', file];
+    // sourceFile: una traccia audio in un file a parte (un'altra lingua),
+    // tagliata sulla stessa griglia del video.
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', start.toFixed(3), '-i', rendition.sourceFile ?? file];
     if (rendition.audioOnly) {
       args.push('-map', '0:a:0', '-vn', '-sn', '-dn');
+      // La playlist ha la durata del video: una traccia esterna un po' più
+      // corta si allunga con silenzio, altrimenti gli ultimi segmenti non
+      // esisterebbero e il player si fermerebbe prima della fine.
+      if (rendition.sourceFile) args.push('-af', 'apad', '-t', Math.max(info.duration - start, 0.001).toFixed(3));
     } else {
       args.push(
-        '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+        // noAudio: la variante video di un master con il gruppo audio, dove
+        // l'audio arriva dalla playlist della lingua scelta.
+        '-map', '0:v:0', ...(rendition.noAudio ? ['-an'] : ['-map', '0:a:0?']), '-sn', '-dn',
         '-vf', filters.join(','),
         '-c:v', 'libx264', '-preset', preset, '-profile:v', 'high', '-level:v', '4.0', '-pix_fmt', 'yuv420p', '-bf', '0',
         '-crf', '23', '-maxrate', String(rendition.videoBitrate), '-bufsize', String(rendition.videoBitrate * 2),
         '-force_key_frames', `expr:gte(t,n_forced*${segmentSeconds})`, '-sc_threshold', '0'
       );
     }
+    if (!rendition.noAudio) args.push('-c:a', 'aac', '-b:a', String(rendition.audioBitrate), '-ac', '2', '-ar', '48000');
     args.push(
-      '-c:a', 'aac', '-b:a', String(rendition.audioBitrate), '-ac', '2', '-ar', '48000',
       '-output_ts_offset', start.toFixed(3),
       '-f', 'hls',
       '-hls_time', String(segmentSeconds),
