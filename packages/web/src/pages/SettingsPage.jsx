@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
   Download, Upload, Cookie, Trash2, PictureInPicture2, Play, Gauge, Layers, EyeOff, CircleSlash,
-  Shield, Library, Archive, Monitor, Server, ChevronDown, ChevronRight
+  Shield, Library, Archive, Monitor, Server, ChevronDown, ChevronRight, Languages
 } from 'lucide-react';
-import { BACKUP_URL, restoreBackup, getConfig, setDefaultQuality, setParallel, uploadCookies, deleteCookies, listIgnored, unignoreVideo } from '../api/client.js';
+import { BACKUP_URL, restoreBackup, getConfig, setDefaultQuality, setLanguagesConfig, setParallel, uploadCookies, deleteCookies, listIgnored, unignoreVideo } from '../api/client.js';
 import { useTitle } from '../hooks/useTitle.js';
 import { confirmDialog } from '../lib/dialog.js';
 import { showToast } from '../lib/toast.js';
@@ -11,7 +11,7 @@ import { useMiniPlayerEnabled, setMiniPlayerEnabled, useAutoplayOnOpen, setAutop
 import { useDiscreet, setDiscreetMode } from '../lib/discreetStore.js';
 import { useShowHiddenFilter, setShowHiddenFilter } from '../lib/hiddenFilterStore.js';
 
-// Impostazioni in una pagina sola, divisa in quattro gruppi. Ogni gruppo dice
+// Impostazioni in una pagina sola, divisa in cinque gruppi. Ogni gruppo dice
 // dove vale: «Questo browser» (preferenze in localStorage) o «Server» (per
 // tutti i dispositivi e per la CLI). Descrizioni di una riga: il dettaglio
 // che serve davvero sta nel testo, il resto si scopre usando.
@@ -19,6 +19,7 @@ const GROUPS = [
   { id: 'riproduzione', title: 'Riproduzione', icon: Play, scope: 'browser' },
   { id: 'privacy', title: 'Privacy', icon: Shield, scope: 'browser' },
   { id: 'download', title: 'Download', icon: Download, scope: 'server' },
+  { id: 'languages', title: 'Lingue', icon: Languages, scope: 'server' },
   { id: 'libreria', title: 'Libreria', icon: Library, scope: 'server' }
 ];
 
@@ -89,6 +90,8 @@ export function SettingsPage() {
   const [configError, setConfigError] = useState(null);
   const [qualityBusy, setQualityBusy] = useState(false);
   const [qualityError, setQualityError] = useState(null);
+  const [languagesBusy, setLanguagesBusy] = useState(false);
+  const [languagesError, setLanguagesError] = useState(null);
   const [parallelBusy, setParallelBusy] = useState(false);
   const [parallelError, setParallelError] = useState(null);
 
@@ -137,6 +140,26 @@ export function SettingsPage() {
       setQualityError(err.message);
     } finally {
       setQualityBusy(false);
+    }
+  }
+
+  // Salva a ogni modifica. Nel file finiscono solo le lingue con almeno un
+  // interruttore acceso: la tabella le elenca tutte, ma il config resta corto.
+  async function handleToggleLanguage(code, kind) {
+    if (languagesBusy) return;
+    const current = config?.languages ?? [];
+    const row = current.find((l) => l.code === code) ?? { code, audio: false, subtitles: false };
+    const next = [...current.filter((l) => l.code !== code), { ...row, [kind]: !row[kind] }]
+      .filter((l) => l.audio || l.subtitles);
+    setLanguagesError(null);
+    setLanguagesBusy(true);
+    try {
+      await setLanguagesConfig(next);
+      await reloadConfig();
+    } catch (err) {
+      setLanguagesError(err.message);
+    } finally {
+      setLanguagesBusy(false);
     }
   }
 
@@ -328,6 +351,33 @@ export function SettingsPage() {
         </Group>
 
         <Group {...GROUPS[3]}>
+          <Row
+            icon={Languages}
+            title="Tracce audio e sottotitoli"
+            sub="Tracce audio e sottotitoli da scaricare in automatico con ogni nuovo video. Il video originale non cambia: le tracce si salvano accanto."
+          >
+            {config && (
+              <div className="lang-table" role="group" aria-label="Lingue da scaricare">
+                <div className="lang-head">
+                  <span>Lingua</span><span>Audio</span><span>Sottotitoli</span>
+                </div>
+                {(config.languageChoices ?? []).map(({ code, label }) => {
+                  const row = (config.languages ?? []).find((l) => l.code === code);
+                  return (
+                    <div key={code} className="lang-row">
+                      <span className="lang-name">{label}</span>
+                      <Switch on={!!row?.audio} onToggle={() => handleToggleLanguage(code, 'audio')} label={`${label}: audio`} />
+                      <Switch on={!!row?.subtitles} onToggle={() => handleToggleLanguage(code, 'subtitles')} label={`${label}: sottotitoli`} />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {languagesError && <div className="notice error">{languagesError}</div>}
+          </Row>
+        </Group>
+
+        <Group {...GROUPS[4]}>
           <Row
             icon={Archive}
             title="Backup"

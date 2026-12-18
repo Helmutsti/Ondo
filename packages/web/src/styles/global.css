@@ -1248,7 +1248,17 @@ html[data-discreet="all"][data-discreet-peek] .discreet-text:hover { filter: non
 .set-segmented button:hover { color: var(--ink); }
 .set-segmented button.active { background: var(--border); color: var(--ink); font-weight: 600; }
 .set-segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Tabella Lingua · Audio · Sottotitoli: griglia a tre colonne, la prima elastica. */
+.lang-table { max-width: 520px; }
+.lang-head, .lang-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; align-items: center; justify-items: center;
+  gap: 8px; padding: 9px 0;
+}
+.lang-head { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.lang-row { border-top: 1px solid var(--border2); font-size: 13.5px; color: var(--ink); }
+.lang-head > :first-child, .lang-name { justify-self: start; }
 @media (max-width: 640px) {
+  .lang-head, .lang-row { grid-template-columns: minmax(0, 1fr) 64px 64px; }
   .set-row { padding: 14px 16px; }
   .set-select { min-width: 0; width: 100%; font-size: 16px; }
   .set-row-ctl:has(.set-select) { flex: 1 1 100%; }
