@@ -199,7 +199,8 @@ export function MiniPlayer() {
       infoUrl: apiUrl(`/media/stream/${encodeURIComponent(videoId)}/info.json`),
       directUrl,
       quality: loadQuality(),
-      ...(resume && { startTime: resume.time }),
+      // si riparte anche dalla lingua scelta, se c'è ancora (altrimenti la predefinita)
+      ...(resume && { startTime: resume.time, audioTrack: resume.audioTrack }),
       loadHls: () => import('hls.js').then((m) => m.default),
       // Anche i ripieghi automatici (file illeggibile → HLS) cambiano la qualità.
       onQualityChange: () => { if (player) sync(player); },
@@ -216,7 +217,7 @@ export function MiniPlayer() {
     });
     return () => {
       cancelled = true;
-      resumeRef.current = { videoId, audioKey, time: el.currentTime, playing: !el.paused };
+      resumeRef.current = { videoId, audioKey, time: el.currentTime, playing: !el.paused, audioTrack: player?.audioTrack };
       stopWatching();
       setBuffering(false);
       setSettingsOpen(false);

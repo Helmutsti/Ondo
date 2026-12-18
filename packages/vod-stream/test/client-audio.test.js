@@ -200,3 +200,113 @@ test('lingua che il player non elenca: si torna alla precedente senza avvisare',
   assert.deepEqual(seen, []);
   assert.equal(warned.length, 1);
 });
+
+// ── HLS nativo e lingue: Chrome/Brave recenti dicono di saper leggere l'HLS
+// ma non hanno video.audioTracks, quindi non cambiano lingua.
+
+import { canUseNativeHls } from '../src/client/index.js';
+
+test('canUseNativeHls: con le lingue serve video.audioTracks, altrimenti hls.js', () => {
+  // Chrome-like: HLS nativo senza audioTracks, hls.js disponibile
+  assert.equal(canUseNativeHls({ grouped: true, nativeHls: true, hasAudioTrackApi: false, hasLoadHls: true }), false);
+  // Safari-like
+  assert.equal(canUseNativeHls({ grouped: true, nativeHls: true, hasAudioTrackApi: true, hasLoadHls: true }), true);
+  // senza lingue: come sempre
+  assert.equal(canUseNativeHls({ grouped: false, nativeHls: true, hasAudioTrackApi: false, hasLoadHls: true }), true);
+  assert.equal(canUseNativeHls({ grouped: false, nativeHls: false, hasAudioTrackApi: false, hasLoadHls: true }), false);
+  // nessuna alternativa: si usa il nativo anche senza poter cambiare lingua
+  assert.equal(canUseNativeHls({ grouped: true, nativeHls: true, hasAudioTrackApi: false, hasLoadHls: false }), true);
+});
+
+// Un <video> con HLS nativo; `audioTracks` solo se richiesto (Safari).
+function nativeVideo({ audioTracks } = {}) {
+  const v = fakeVideo();
+  const base = v.canPlayType;
+  v.canPlayType = (t) => (t === 'application/vnd.apple.mpegurl' ? 'maybe' : base(t));
+  const listeners = [];
+  v.addEventListener = (t, fn) => listeners.push([t, fn]);
+  v.removeEventListener = (t, fn) => { const i = listeners.findIndex((l) => l[1] === fn); if (i >= 0) listeners.splice(i, 1); };
+  v.emit = (type) => listeners.filter((l) => l[0] === type).forEach(([, fn]) => fn());
+  if (audioTracks) v.audioTracks = audioTracks;
+  return v;
+}
+
+async function attachNative(video, info = INFO, opts = {}) {
+  globalThis.fetch = async () => ({ ok: true, json: async () => info });
+  const h = fakeHls();
+  const p = attachVideo(video, { infoUrl: 'http://h/stream/v/info.json', directUrl: 'http://h/files/v.mp4', loadHls: h.loadHls, ...opts });
+  return { h, p };
+}
+
+test('HLS nativo senza audioTracks (Chrome/Brave) e lingue: si usa hls.js', async () => {
+  const video = nativeVideo();
+  const { h, p } = await attachNative(video);
+  const player = await p;
+  const s = player.setAudioTrack('it');
+  await tick();
+  h.resolveAll();
+  await s;
+  assert.equal(h.alive.size, 1);
+  assert.equal([...h.alive][0].url, 'http://h/stream/v/master.m3u8');
+  assert.notEqual(video.src, 'http://h/stream/v/master.m3u8');
+  assert.equal(player.audioTrack, 'it');
+});
+
+test('HLS nativo con audioTracks (Safari): resta nativo e cambia lingua', async () => {
+  const tracks = [{ label: 'Originale', language: 'en', enabled: true }, { label: 'Italiano', language: 'it', enabled: false }];
+  const video = nativeVideo({ audioTracks: tracks });
+  const { h, p } = await attachNative(video);
+  const player = await p;
+  await player.setAudioTrack('it');
+  assert.equal(h.alive.size, 0);
+  assert.equal(video.src, 'http://h/stream/v/master.m3u8');
+  video.emit('loadedmetadata');
+  assert.deepEqual(tracks.map((t) => t.enabled), [false, true]);
+  assert.equal(player.audioTrack, 'it');
+});
+
+test('senza lingue l\'HLS nativo resta quello di sempre', async () => {
+  const video = nativeVideo();
+  const { h, p } = await attachNative(video, { ...INFO, audioTracks: [] });
+  const player = await p;
+  await player.setQuality('720p');
+  assert.equal(h.alive.size, 0);
+  assert.equal(video.src, 'http://h/stream/v/720p/index.m3u8');
+});
+
+test('HLS nativo senza audioTracks e senza hls.js: la lingua torna a quella che si sente', async () => {
+  const video = nativeVideo();
+  const { p } = await attachNative(video, INFO, { loadHls: undefined });
+  const player = await p;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await player.setAudioTrack('it');
+    video.emit('loadedmetadata');
+  } finally { console.warn = warn; }
+  assert.equal(video.src, 'http://h/stream/v/master.m3u8');
+  assert.equal(player.audioTrack, 'orig');
+});
+
+// ── Lingua di partenza (il player si ricollega quando cambiano le tracce).
+
+test('audioTrack iniziale: si riparte dalla lingua scelta se c\'è ancora', async () => {
+  const { h, p } = await attachNative(fakeVideo(), INFO, { audioTrack: 'it' });
+  await tick();
+  h.resolveAll();
+  const player = await p;
+  assert.equal(player.audioTrack, 'it');
+  assert.equal(player.mode, 'hls');
+  const hls = [...h.alive][0];
+  hls.audioTracks = [{ name: 'Originale', lang: 'en' }, { name: 'Italiano', lang: 'it' }];
+  hls.handlers.audioTracksUpdated();
+  assert.equal(hls.audioTrack, 1);
+});
+
+test('audioTrack iniziale che non c\'è più: la predefinita, dal file', async () => {
+  const { h, p } = await attachNative(fakeVideo(), INFO, { audioTrack: 'fr' });
+  const player = await p;
+  assert.equal(player.audioTrack, 'orig');
+  assert.equal(player.mode, 'direct');
+  assert.equal(h.alive.size, 0);
+});

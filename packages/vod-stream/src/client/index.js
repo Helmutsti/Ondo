@@ -79,6 +79,17 @@ export function listQualities(c) {
 }
 
 /**
+ * Si può usare l'HLS nativo? Senza lingue sì, dove c'è. Con le lingue serve
+ * anche video.audioTracks: Chrome e Brave recenti leggono l'HLS da soli ma
+ * non hanno quell'API, e suonerebbero sempre la traccia predefinita. Lì si
+ * passa a hls.js; se manca anche quello, resta il nativo (con la sua lingua).
+ */
+export function canUseNativeHls({ grouped, nativeHls, hasAudioTrackApi, hasLoadHls }) {
+  if (!nativeHls) return false;
+  return !grouped || hasAudioTrackApi || !hasLoadHls;
+}
+
+/**
  * La posizione, tra le tracce audio del player (`{ name, lang }`: hls.js le
  * dà così, quelle di Safari si adattano da label/language), della lingua `id`
  * di info.json; -1 se non c'è. Il nome è il NAME del master, quindi il label;
@@ -119,6 +130,8 @@ export function findTrackIndex(playerTracks, audioTracks, id) {
  * @param {string} [o.quality]       qualità di partenza (predefinita 'auto'); se
  *                                   non c'è per questo video si usa 'auto'
  * @param {number} [o.startTime]     secondi da cui partire
+ * @param {string} [o.audioTrack]    lingua di partenza (id di info.audioTracks);
+ *                                   se non c'è vale la predefinita
  * @param {object} [o.hlsConfig]     opzioni in più per hls.js
  * @param {(mode: 'direct'|'hls', url: string) => void} [o.onModeChange]
  * @param {(quality: string) => void} [o.onQualityChange]
@@ -157,7 +170,10 @@ export async function attachVideo(video, o) {
   // Le lingue servono l'HLS: dove non c'è, resta solo l'audio del file.
   const audioTracks = hlsPossible ? (state.info?.audioTracks ?? []) : [];
   // Di solito 'orig'; un video senza audio con tracce extra parte dalla prima di queste.
-  state.audioTrack = audioTracks.find((t) => t.default)?.id ?? ORIGINAL_TRACK;
+  // o.audioTrack: la lingua da cui ripartire (es. dopo un ricollegamento), se c'è ancora.
+  state.audioTrack = audioTracks.some((t) => t.id === o.audioTrack)
+    ? o.audioTrack
+    : audioTracks.find((t) => t.default)?.id ?? ORIGINAL_TRACK;
 
   // Il contesto delle decisioni pure (chooseSource, listQualities).
   const decisionContext = () => ({
@@ -214,8 +230,14 @@ export async function attachVideo(video, o) {
   // le annuncia (vedi useHls). Restituisce false se le tracce ci sono ma
   // quella scelta no: il player resta sulla sua, e chi chiama lo deve sapere.
   function selectAudioTrack() {
+    // HLS nativo senza video.audioTracks (Chrome/Brave senza hls.js): la
+    // lingua non si può cambiare, e dirlo è meglio che fingere di averlo fatto.
+    if (!state.hls && !video.audioTracks) {
+      console.warn('vod-stream: questo browser non sa cambiare lingua con l\'HLS nativo');
+      return false;
+    }
     // hls.js; altrimenti HLS nativo (Safari): video.audioTracks, una sola attiva.
-    const list = state.hls ? (state.hls.audioTracks ?? []) : (video.audioTracks ?? []);
+    const list = state.hls ? (state.hls.audioTracks ?? []) : video.audioTracks;
     if (!list.length) return true;
     const tracks = state.hls ? list : Array.from(list, (t) => ({ name: t.label, lang: t.language }));
     const i = findTrackIndex(tracks, audioTracks, state.audioTrack);
@@ -265,7 +287,7 @@ export async function attachVideo(video, o) {
   // hls.js accetta anche una playlist singola, quindi il percorso è lo stesso.
   async function useHls(startTime, url, quality, gen) {
     const grouped = audioTracks.length > 0 && quality !== 'audio';
-    if (nativeHls) {
+    if (canUseNativeHls({ grouped, nativeHls, hasAudioTrackApi: !!video.audioTracks, hasLoadHls: !!o.loadHls })) {
       video.src = url;
       on('error', fail, { once: true });
       seekOnceReady(startTime);

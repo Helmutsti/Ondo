@@ -170,6 +170,7 @@ player.destroy();
 | `preferHls` | `true` = HLS anche se il file sarebbe leggibile (utile per provare). |
 | `quality` | Qualità di partenza: `'auto'` (predefinita), `'original'`, una delle `info.renditions` (`'720p'`…) o `'audio'`. Se per quel video non c'è, `'auto'`. |
 | `startTime` | Secondi da cui partire. |
+| `audioTrack` | Lingua di partenza (un id di `info.audioTracks`); se il video non l'ha più, la predefinita. |
 | `hlsConfig` | Opzioni in più per hls.js. |
 | `onModeChange(mode, url)` | Avvisa quale sorgente è in uso. |
 | `onQualityChange(quality)` | Avvisa quando la qualità cambia, anche per un ripiego automatico. |
@@ -193,6 +194,7 @@ menu.onchange = async () => {
 
 - Il file originale ha solo il suo audio: con un'altra lingua si passa a HLS (`master.m3u8`) e `'original'` sparisce da `qualities` finché non si torna a `'orig'`.
 - Dentro l'HLS il cambio non ricarica niente: hls.js (`hls.audioTrack`) o Safari (`video.audioTracks`) scelgono la traccia del gruppo `aud`.
+- Chrome e Brave recenti leggono l'HLS da soli ma non hanno `video.audioTracks`: con le lingue lì si usa hls.js (se c'è `loadHls`). Senza hls.js resta il nativo, che suona solo la traccia predefinita, e `audioTrack` lo rispecchia.
 - Una qualità fissa usa `master-<qualità>.m3u8` e `'audio'` usa `a-<lingua>/index.m3u8`: restano nella lingua scelta.
 - Se il player non trova la lingua chiesta tra le sue tracce, resta su quella che ha (`audioTrack` non cambia, `onAudioTrackChange` non scatta) e lo scrive con `console.warn`.
 - Cambi uno sopra l'altro (lingua, poi subito qualità) valgono per l'ultimo: un caricamento superato non monta la sua sorgente.
