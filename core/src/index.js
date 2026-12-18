@@ -85,6 +85,14 @@ import {
   pickSubtitle,
   availableSubtitles
 } from './tracks/available.js';
+import {
+  TRACK_FILE_RE,
+  isTrackFile,
+  trackRelPath,
+  scanTracks,
+  mergeTrackInfo
+} from './tracks/sidecars.js';
+import { cleanAutoVtt } from './tracks/vtt.js';
 import { onJobNote } from './jobs/jobManager.js';
 
 // interruptible (M51): solo i due job di download vero e proprio (lunghi,
@@ -331,5 +339,12 @@ export {
   // cookie YouTube (<config>/cookies.txt): upload/cancellazione da Impostazioni
   getCookiesStatus,
   saveCookiesFile,
-  deleteCookiesFile
+  deleteCookiesFile,
+  // tracce audio/sottotitoli accanto al video
+  TRACK_FILE_RE,
+  isTrackFile,
+  trackRelPath,
+  scanTracks,
+  mergeTrackInfo,
+  cleanAutoVtt
 };
