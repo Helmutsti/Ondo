@@ -446,7 +446,8 @@ export function PlayerSubtitles({ subtitles, lang, onChoose, onClose }) {
       <div className="menu-list pc-settings" role="menu">
         <div className="menu-item pc-menu-back pc-menu-title">Sottotitoli</div>
         {item(null, 'Disattivati')}
-        {subtitles.map((s) => item(s.lang, s.label, s.auto ? 'automatici' : null))}
+        {/* l'etichetta dice già «(automatici)» */}
+        {subtitles.map((s) => item(s.lang, s.label))}
       </div>
     </>
   );

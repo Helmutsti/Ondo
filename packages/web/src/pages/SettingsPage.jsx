@@ -64,9 +64,9 @@ function Row({ icon: Icon, title, sub, control, stack, children }) {
   );
 }
 
-function Switch({ on, onToggle, label }) {
+function Switch({ on, onToggle, label, disabled = false }) {
   return (
-    <button type="button" role="switch" aria-checked={on} className={`switch${on ? ' on' : ''}`} onClick={onToggle} aria-label={label}>
+    <button type="button" role="switch" aria-checked={on} className={`switch${on ? ' on' : ''}`} onClick={onToggle} aria-label={label} disabled={disabled}>
       <span className="switch-knob" />
     </button>
   );
@@ -366,8 +366,9 @@ export function SettingsPage() {
                   return (
                     <div key={code} className="lang-row">
                       <span className="lang-name">{label}</span>
-                      <Switch on={!!row?.audio} onToggle={() => handleToggleLanguage(code, 'audio')} label={`${label}: audio`} />
-                      <Switch on={!!row?.subtitles} onToggle={() => handleToggleLanguage(code, 'subtitles')} label={`${label}: sottotitoli`} />
+                      {/* Spenti durante il salvataggio: un tocco adesso andrebbe perso. */}
+                      <Switch on={!!row?.audio} disabled={languagesBusy} onToggle={() => handleToggleLanguage(code, 'audio')} label={`${label}: audio`} />
+                      <Switch on={!!row?.subtitles} disabled={languagesBusy} onToggle={() => handleToggleLanguage(code, 'subtitles')} label={`${label}: sottotitoli`} />
                     </div>
                   );
                 })}

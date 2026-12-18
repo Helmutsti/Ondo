@@ -125,9 +125,11 @@ export function TracksPanel({ videoId, downloaded, onChanged }) {
     await refreshAll(id);
   }
 
+  // L'etichetta delle tracce presenti dice già «(automatici)» (la scrive il
+  // core); quelle disponibili su YouTube no, e lì la nota resta.
   const renderPresent = (kind, list) => list.map((t) => (
     <li key={`${kind}-${t.lang}`} className="tracks-row">
-      <span>{t.label || t.lang}{t.auto && <span className="hint"> · automatici</span>}</span>
+      <span>{t.label || t.lang}</span>
       <button className="icon-btn small-icon" title="Togli" aria-label={`Togli ${t.label || t.lang}`} onClick={() => remove(kind, t)}><Trash2 size={14} /></button>
     </li>
   ));

@@ -178,11 +178,19 @@ export function MiniPlayer() {
   // iPhone hanno HLS nativo). Si ricollega a ogni cambio di video.
   const videoId = current?.id ?? null;
   const directUrl = current?.videoUrl ?? null;
+  // Lingue audio aggiunte o tolte a video aperto: il gruppo audio dell'HLS si
+  // legge solo all'aggancio, quindi ci si ricollega. Lo stato di prima (punto,
+  // play/pausa) si annota allo smontaggio, perché destroy() svuota il <video>.
+  const audioKey = current?.audioKey ?? '';
+  const resumeRef = useRef(null);
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !videoId || !directUrl) return undefined;
     let player = null;
     let cancelled = false;
+    const before = resumeRef.current;
+    resumeRef.current = null;
+    const resume = before && before.videoId === videoId && before.audioKey !== audioKey ? before : null;
     // Animazione di caricamento: all'avvio, dopo un salto, quando la rete o la
     // conversione non tengono il passo. Mai in pausa.
     const stopWatching = watchBuffering(el, setBuffering);
@@ -191,6 +199,7 @@ export function MiniPlayer() {
       infoUrl: apiUrl(`/media/stream/${encodeURIComponent(videoId)}/info.json`),
       directUrl,
       quality: loadQuality(),
+      ...(resume && { startTime: resume.time }),
       loadHls: () => import('hls.js').then((m) => m.default),
       // Anche i ripieghi automatici (file illeggibile → HLS) cambiano la qualità.
       onQualityChange: () => { if (player) sync(player); },
@@ -203,9 +212,11 @@ export function MiniPlayer() {
       streamRef.current = p;
       sync(p);
       attemptAutoplay();
+      if (resume?.playing) el.play().catch(() => {});
     });
     return () => {
       cancelled = true;
+      resumeRef.current = { videoId, audioKey, time: el.currentTime, playing: !el.paused };
       stopWatching();
       setBuffering(false);
       setSettingsOpen(false);
@@ -214,7 +225,7 @@ export function MiniPlayer() {
       if (streamRef.current === player) streamRef.current = null;
       player?.destroy();
     };
-  }, [videoId, directUrl, shouldShow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [videoId, directUrl, shouldShow, audioKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const attemptAutoplay = () => {
     if (current && getPendingPlay() === current.id) {

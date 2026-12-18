@@ -74,7 +74,10 @@ function toCurrent(video) {
     durationSeconds: video.durationSeconds ?? null,
     // Sottotitoli su file a parte ({ lang, label, auto, url }): il player li
     // aggiunge come <track> del <video>.
-    subtitles: video.tracks?.subtitles ?? []
+    subtitles: video.tracks?.subtitles ?? [],
+    // Le lingue audio extra: quando cambiano (scheda «Tracce») il player si
+    // ricollega per rileggere il gruppo audio dell'HLS.
+    audioKey: (video.tracks?.audio ?? []).map((a) => a.lang).join('|')
   };
 }
 

@@ -687,6 +687,8 @@ button:focus-visible, a:focus-visible, input:focus-visible {
   border-radius: 50%; background: #fff; transition: left .15s ease;
 }
 .switch.on .switch-knob { left: 23px; }
+/* Durante un salvataggio: si vede che per ora non risponde. */
+.switch:disabled { opacity: .5; cursor: default; }
 
 /* Traccia vuota leggermente più chiara di --panel2 (quasi identico allo
    sfondo dei pannelli in cui vive: senza contrasto la barra risultava
