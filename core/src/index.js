@@ -70,6 +70,15 @@ import {
   maxHeightOf,
   sameQuality
 } from './quality.js';
+import {
+  LANGUAGE_CHOICES,
+  primaryLang,
+  languageLabel,
+  parseLanguages,
+  getLanguages,
+  setLanguages,
+  wantedLanguages
+} from './tracks/languages.js';
 import { onJobNote } from './jobs/jobManager.js';
 
 // interruptible (M51): solo i due job di download vero e proprio (lunghi,
@@ -205,6 +214,14 @@ export {
   qualityLabel,
   maxHeightOf,
   sameQuality,
+  // lingue delle tracce extra (audio e sottotitoli)
+  LANGUAGE_CHOICES,
+  primaryLang,
+  languageLabel,
+  parseLanguages,
+  getLanguages,
+  setLanguages,
+  wantedLanguages,
   // download one-off di un singolo video, senza passare da una fonte
   prepareSingleVideoDownload,
   // M55: analisi del ri-download di un video già in catalogo (scelta audio)

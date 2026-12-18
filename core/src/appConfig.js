@@ -38,6 +38,8 @@ const DEFAULT_APP_CONFIG = {
   vlcPath: null,
   // Qualità predefinita: "best" | "ask" | { height: N }.
   quality: 'best',
+  // Lingue extra da scaricare: [{ code, audio, subtitles }]. Vuoto = solo l'originale.
+  languages: [],
   jobs: {
     maxAttempts: 3,
     // Quanti job insieme. 1 = un download per volta, il comportamento storico.
