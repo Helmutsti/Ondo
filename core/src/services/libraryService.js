@@ -84,7 +84,10 @@ export async function removeVideoFromLibrary(id, { deleteFiles = false } = {}) {
         removeDirIfEmpty(dir, paths.videosDir);
       }
       // anche le tracce accanto al video: senza di lui non servono a niente
-      for (const trackRel of trackFilesOf(video)) {
+      // Il disco fa fede: oltre a quelle in catalogo, anche quelle aggiunte a mano.
+      const onDisk = videoRel ? scanTracks(paths.videosDir, videoRel) : { audio: [], subtitles: [] };
+      const trackRels = new Set([...trackFilesOf(video), ...onDisk.audio.map((t) => t.file), ...onDisk.subtitles.map((t) => t.file)]);
+      for (const trackRel of trackRels) {
         const abs = path.join(paths.videosDir, trackRel);
         if (existsSync(abs)) unlinkSync(abs);
         removeDirIfEmpty(path.dirname(abs), paths.videosDir);

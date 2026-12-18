@@ -1,6 +1,6 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { applyTrackScan, trackFilesOf } from '../src/tracks/trackService.js';
@@ -47,10 +47,18 @@ test('video non scaricato: tracce intatte; riscaricato, auto resta', () => {
   assert.equal(video.tracks.subtitles[0].label, 'Italiano (automatici)');
 });
 
+test('scheda senza tracks e nessuna traccia su disco: non risulta cambiata', () => {
+  const { videosDir } = lib(['Ch/X [id].mp4']);
+  const video = { download: 'downloaded', video: { localPath: 'Ch/X [id].mp4' } };
+  assert.equal(applyTrackScan(video, videosDir), false);
+  assert.equal(video.tracks, undefined);
+});
+
 test('cleanup di un download fallito non tocca le tracce', () => {
   const paths = lib(['X [id].info.json', 'X [id].it.m4a', 'X [id].it.vtt']);
   cleanupFailedDownloadArtifacts(paths, 'id');
-  assert.deepEqual(readdirSync(paths.videosDir).sort(), ['X [id].it.m4a', 'X [id].it.vtt', '_thumbs'].filter((f) => existsSync(path.join(paths.videosDir, f))).sort());
+  assert.ok(existsSync(path.join(paths.videosDir, 'X [id].it.m4a')));
+  assert.ok(existsSync(path.join(paths.videosDir, 'X [id].it.vtt')));
   assert.ok(!existsSync(path.join(paths.videosDir, 'X [id].info.json')));
 });
 
@@ -115,7 +123,11 @@ test('deleteVideoFile tiene le tracce, removeVideoFromLibrary le cancella', asyn
   assert.equal(v.tracks.audio.length, 1);
   assert.ok(existsSync(path.join(videosDir, files[1])));
   await core.updateCatalog((cat) => { cat.videos.v1.download = 'downloaded'; cat.videos.v1.video.localPath = files[0]; });
+  // una traccia aggiunta a mano, che il catalogo non conosce
+  const manual = files[0].replace('.mp4', '.en.vtt');
+  writeFileSync(path.join(videosDir, manual), 'x');
   await core.removeVideoFromLibrary('v1', { deleteFiles: true });
+  assert.ok(!existsSync(path.join(videosDir, manual)));
   assert.ok(!existsSync(path.join(videosDir, files[1])));
   assert.ok(!existsSync(path.join(videosDir, files[2])));
 });
