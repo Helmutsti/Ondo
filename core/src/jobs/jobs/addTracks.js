@@ -3,7 +3,7 @@ import { DOWNLOAD_STATE } from '../../catalog/catalogSchema.js';
 import { readMetadata } from '../../catalog/metadataStore.js';
 import { getPaths } from '../../config.js';
 import { resolveVideoInfo } from '../../ytdlp/ytdlpWrapper.js';
-import { scanTracks } from '../../tracks/sidecars.js';
+import { scanTracks, assertLanguageCodes } from '../../tracks/sidecars.js';
 import { planTracks, fetchTracks, tracksAfterFetch } from '../../tracks/fetchTracks.js';
 
 const isLangList = (v) => Array.isArray(v) && v.every((l) => typeof l === 'string' && l);
@@ -20,6 +20,8 @@ export async function addTracksJob(params, { log, progress, signal }) {
   if (!isLangList(audio) || !isLangList(subtitles)) {
     throw new Error('addTracks: "audio" e "subtitles" devono essere un elenco di codici lingua');
   }
+  assertLanguageCodes(audio, 'audio');
+  assertLanguageCodes(subtitles, 'sottotitoli');
   if (!audio.length && !subtitles.length) {
     throw new Error('addTracks richiede almeno una lingua, audio o sottotitoli');
   }

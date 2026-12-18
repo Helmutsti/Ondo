@@ -17,6 +17,7 @@ import {
   analyzeVideoDownload,
   triggerJob,
   getTrackOptions,
+  assertLanguageCodes,
   removeTrack,
   getCreatorIndex
 } from '@catalog/core';
@@ -96,11 +97,14 @@ videosRouter.get('/videos/:id/tracks', asyncRoute(async (req, res) => {
 }));
 
 videosRouter.post('/videos/:id/tracks', asyncRoute(async (req, res) => {
-  const { jobId } = triggerJob('addTracks', {
-    videoId: req.params.id,
-    audio: req.body?.audio ?? [],
-    subtitles: req.body?.subtitles ?? []
-  });
+  const audio = req.body?.audio ?? [];
+  const subtitles = req.body?.subtitles ?? [];
+  // Rifiuto subito (400) invece di far partire un job che fallirebbe.
+  if (!Array.isArray(audio) || !Array.isArray(subtitles)) throw new Error('"audio" e "subtitles" devono essere elenchi di codici lingua');
+  assertLanguageCodes(audio, 'audio');
+  assertLanguageCodes(subtitles, 'sottotitoli');
+  if (!audio.length && !subtitles.length) throw new Error('Scegli almeno una lingua, audio o sottotitoli');
+  const { jobId } = triggerJob('addTracks', { videoId: req.params.id, audio, subtitles });
   res.json({ jobId });
 }));
 

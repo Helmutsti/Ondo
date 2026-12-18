@@ -159,12 +159,12 @@ export const getConfig = () => request('/api/config');
 export const setDefaultQuality = ({ kind, height }) =>
   request('/api/config/quality', { method: 'POST', body: JSON.stringify({ kind, height }) });
 
-// Download/job in parallelo (stesso menu della CLI, default 1): alzarlo fa
-// partire subito quelli in coda, abbassarlo non interrompe quelli in corso.
 // Lingue delle tracce extra scaricate con ogni video: [{ code, audio, subtitles }].
 export const setLanguagesConfig = (languages) =>
   request('/api/config/languages', { method: 'POST', body: JSON.stringify({ languages }) });
 
+// Download/job in parallelo (stesso menu della CLI, default 1): alzarlo fa
+// partire subito quelli in coda, abbassarlo non interrompe quelli in corso.
 export const setParallel = (parallel) =>
   request('/api/config/parallel', { method: 'POST', body: JSON.stringify({ parallel }) });
 

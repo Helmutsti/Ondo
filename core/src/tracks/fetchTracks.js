@@ -8,7 +8,7 @@ import { runYtdlp, baseYtdlpArgs } from '../ytdlp/ytdlpWrapper.js';
 import { readCatalog } from '../catalog/catalogStore.js';
 import { wantedLanguages } from './languages.js';
 import { originalAudioLang, availableAudio, pickSubtitle } from './available.js';
-import { trackRelPath, scanTracks, mergeTrackInfo } from './sidecars.js';
+import { trackRelPath, scanTracks, mergeTrackInfo, LANG_CODE_RE } from './sidecars.js';
 import { cleanAutoVtt } from './vtt.js';
 
 /**
@@ -38,15 +38,17 @@ export function planTracks({ info, have, wantAudio, wantSubtitles, excluded }) {
   const original = originalAudioLang(info);
   const audioByLang = new Map(availableAudio(info).map((a) => [a.lang, a]));
 
+  // il codice finisce nel nome di un file: ciò che non è 2-3 lettere si scarta
+  const valid = (lang) => LANG_CODE_RE.test(lang);
   const audio = [];
-  for (const lang of wantAudio) {
+  for (const lang of wantAudio.filter(valid)) {
     const found = audioByLang.get(lang);
     if (lang === original || skip('audio', lang) || !found?.code) continue;
     audio.push({ lang, code: found.code });
   }
 
   const subtitles = [];
-  for (const lang of wantSubtitles) {
+  for (const lang of wantSubtitles.filter(valid)) {
     if (skip('subtitles', lang)) continue;
     const pick = pickSubtitle(info, lang);
     if (pick) subtitles.push({ lang, code: pick.code, auto: pick.auto });

@@ -13,7 +13,22 @@ export function isTrackFile(name) {
 
 // 'Ch/Titolo [id].mp4' + it + m4a → 'Ch/Titolo [id].it.m4a' (separatore '/',
 // come video.localPath, così il percorso resta uguale su ogni sistema).
+// Il codice lingua finisce nel nome di un file e arriva anche da dati esterni
+// (YouTube, corpo HTTP): solo 2-3 lettere minuscole, mai separatori di percorso.
+export const LANG_CODE_RE = /^[a-z]{2,3}$/;
+const TRACK_EXTS = ['m4a', 'opus', 'vtt'];
+
+export function assertLanguageCodes(list, what = 'lingue') {
+  for (const l of list) {
+    if (typeof l !== 'string' || !LANG_CODE_RE.test(l)) {
+      throw new Error(`Codice lingua non valido in ${what}: "${l}" (attese 2-3 lettere minuscole, come "it")`);
+    }
+  }
+}
+
 export function trackRelPath(videoRel, lang, ext) {
+  if (!LANG_CODE_RE.test(lang)) throw new Error(`Codice lingua non valido: "${lang}"`);
+  if (!TRACK_EXTS.includes(ext)) throw new Error(`Estensione di traccia non valida: "${ext}"`);
   return videoRel.slice(0, videoRel.length - extname(videoRel).length) + `.${lang}.${ext}`;
 }
 

@@ -81,7 +81,7 @@ export function toPublicVideo(video, creatorIndex = {}) {
     // il flusso (vod-stream), quindi lì basta l'elenco.
     tracks: {
       audio: video.tracks?.audio ?? [],
-      subtitles: (video.tracks?.subtitles ?? []).map((s) => ({ ...s, url: `/media/videos/${encodeRelPath(s.file)}` }))
+      subtitles: (video.tracks?.subtitles ?? []).filter((s) => s.file).map((s) => ({ ...s, url: `/media/videos/${encodeRelPath(s.file)}` }))
     },
     channel: {
       ...video.channel,
