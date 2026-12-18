@@ -11,6 +11,8 @@ import { setMetadata } from '../catalog/metadataStore.js';
 import { probeResolution } from './probe.js';
 import { removeFromDownloadArchive } from '../services/libraryService.js';
 import { stagingDirFor, removeStagingDir, moveFile } from '../lib/scratch.js';
+import { availableAudio, availableSubtitles } from '../tracks/available.js';
+import { addTracksAfterDownload } from '../tracks/fetchTracks.js';
 
 // YouTube richiede un runtime JavaScript per decifrare le firme dei formati
 // video: senza, alcuni download falliscono con HTTP 403 a metà (verificato).
@@ -198,7 +200,10 @@ export async function resolveVideoInfo(url) {
     durationSeconds: info.duration ?? null,
     // M55: riepilogo dei formati disponibili in questa estrazione, per decidere
     // se serve chiedere all'utente la strategia audio (vedi summarizeFormats).
-    formatsSummary: summarizeFormats(info)
+    formatsSummary: summarizeFormats(info),
+    // Lingue audio e sottotitoli che YouTube offre adesso (il doppiaggio può
+    // essere arrivato dopo il download): servono a chi aggiunge tracce a mano.
+    availableTracks: { audio: availableAudio(info), subtitles: availableSubtitles(info) }
   };
 }
 
@@ -539,15 +544,13 @@ export function mapInfoJsonToVideoFields(info, { videoFile, thumbnailFile, sizeB
 }
 
 function buildDownloadArgs(paths, config, formatSelector, url, { useCookies }) {
-  const args = [
-    ...JS_RUNTIME_ARGS,
-    ...PLAYER_CLIENT_ARGS,
+  return [
+    ...baseYtdlpArgs(paths, url, { useCookies }),
     '-f', formatSelector,
     '--merge-output-format', config.ytdlp.mergeOutputFormat,
     '--write-thumbnail',
     '--convert-thumbnails', 'jpg',
     '--write-info-json',
-    '--newline',
     // Archivio canonico per creator, nome leggibile con id finale (come il
     // default di yt-dlp): <videosDir>/<Creator>/<Titolo> [<id>].<ext>. yt-dlp
     // sanifica da solo i caratteri non validi per Windows e crea le sottocartelle.
@@ -556,17 +559,24 @@ function buildDownloadArgs(paths, config, formatSelector, url, { useCookies }) {
     '-o', path.join(paths.videosDir, '%(channel,uploader|Sconosciuto)s', '%(title)s [%(id)s].%(ext)s'),
     // Le thumbnail restano piatte per id (interne, non sfogliate dall'utente).
     '-o', `thumbnail:${path.join(paths.thumbnailsDir, '%(id)s.%(ext)s')}`,
-    '--download-archive', paths.downloadArchivePath
+    '--download-archive', paths.downloadArchivePath,
+    url
   ];
+}
+
+// Gli argomenti comuni a ogni scaricamento (video, sola traccia audio, tracce
+// extra): runtime JS e client per YouTube, avanzamento riga per riga, ffmpeg,
+// cookie solo se richiesti, impronta del browser dove serve. L'URL lo aggiunge
+// il chiamante, in fondo.
+export function baseYtdlpArgs(paths, url, { useCookies }) {
+  const args = [...JS_RUNTIME_ARGS, ...PLAYER_CLIENT_ARGS, '--newline'];
   if (paths.ffmpegLocation) args.push('--ffmpeg-location', paths.ffmpegLocation);
-  if (useCookies && paths.cookiesPath) {
-    args.push('--cookies', paths.cookiesPath);
-  }
-  args.push(...impersonateArgs(url, paths.ytdlpBinaryPath), url);
+  if (useCookies && paths.cookiesPath) args.push('--cookies', paths.cookiesPath);
+  args.push(...impersonateArgs(url, paths.ytdlpBinaryPath));
   return args;
 }
 
-function runYtdlp(paths, args, { onLog, onProgress, signal }) {
+export function runYtdlp(paths, args, { onLog, onProgress, signal }) {
   // M98 — punto di strozzatura di ogni invocazione di yt-dlp, e quindi il posto
   // giusto per assicurarsi che thumbnails/ ci sia: è lì che finiscono copertine
   // e .info.json. Da M98 `getPaths()` non crea più cartelle (risolvere un
@@ -630,11 +640,24 @@ export async function downloadVideo(videoId, url, { onLog = () => {}, onProgress
   const work = stagingDir
     ? { ...paths, videosDir: path.join(stagingDir, 'videos'), thumbnailsDir: path.join(stagingDir, 'thumbnails') }
     : paths;
-  const fields = await downloadInto(work, videoId, url, { onLog, onProgress, signal, audioStrategy, config, maxHeight: effectiveMaxHeight });
+  const { fields, info } = await downloadInto(work, videoId, url, { onLog, onProgress, signal, audioStrategy, config, maxHeight: effectiveMaxHeight });
   if (stagingDir) {
     onLog('Sposto il video nella libreria...');
     await promoteStaged(work, paths, fields);
     removeStagingDir(stagingDir);
+  }
+
+  // Tracce extra (audio doppiato, sottotitoli) accanto al video ormai nella
+  // libreria. Si usa l'info.json appena letto e non i metadati salvati:
+  // setMetadata scarta `automatic_captions`, senza cui non si troverebbe
+  // nessun sottotitolo automatico. Non lancia mai, tranne all'interruzione.
+  try {
+    fields.tracks = await addTracksAfterDownload(paths, {
+      videoId, url, videoRel: fields.video.localPath, info, onLog, onProgress, signal
+    });
+  } catch (err) {
+    if (signal?.aborted) throw new Error('Download interrotto dall\'utente.');
+    throw err;
   }
   return fields;
 }
@@ -752,7 +775,8 @@ async function finalizeDownload(paths, videoId) {
     };
   }
 
-  return fields;
+  // Anche l'info.json intero: le tracce extra lo leggono dopo (vedi downloadVideo).
+  return { fields, info };
 }
 
 // M55 "segnala soltanto": segnala un download a bassa risoluzione (≤360p).
@@ -829,17 +853,7 @@ async function downloadMergedVideoAudio(videoId, url, { onLog, onProgress, signa
 // da un combinato) in un file temporaneo separato: niente info.json/thumbnail/
 // archivio, che restano di competenza del download video-only principale.
 function buildAudioOnlyArgs(paths, outTemplate, url, { useCookies }) {
-  const args = [
-    ...JS_RUNTIME_ARGS,
-    ...PLAYER_CLIENT_ARGS,
-    '-f', 'ba*/b',
-    '--newline',
-    '-o', outTemplate
-  ];
-  if (paths.ffmpegLocation) args.push('--ffmpeg-location', paths.ffmpegLocation);
-  if (useCookies && paths.cookiesPath) args.push('--cookies', paths.cookiesPath);
-  args.push(...impersonateArgs(url, paths.ytdlpBinaryPath), url);
-  return args;
+  return [...baseYtdlpArgs(paths, url, { useCookies }), '-f', 'ba*/b', '-o', outTemplate, url];
 }
 
 function findTempAudioFile(paths, videoId) {
