@@ -12,6 +12,7 @@ import { probeResolution } from './probe.js';
 import { removeFromDownloadArchive } from '../services/libraryService.js';
 import { stagingDirFor, removeStagingDir, moveFile } from '../lib/scratch.js';
 import { availableAudio, availableSubtitles } from '../tracks/available.js';
+import { isTrackFile } from '../tracks/sidecars.js';
 import { runTrackStep } from '../tracks/fetchTracks.js';
 
 // YouTube richiede un runtime JavaScript per decifrare le firme dei formati
@@ -426,7 +427,8 @@ function walkFiles(dir) {
 // titolo/creator fatta da yt-dlp. videoFile/infoFile sono ritornati come
 // percorso RELATIVO a videosDir (separatori normalizzati a "/"), così finiscono
 // direttamente in video.localPath; la thumbnail resta piatta per id.
-function findDownloadedFiles(paths, videoId) {
+// Esportata solo per i test.
+export function findDownloadedFiles(paths, videoId) {
   const marker = `[${videoId}]`;
   const videoDirFiles = existsSync(paths.videosDir) ? walkFiles(paths.videosDir) : [];
   const matching = videoDirFiles.filter((f) => path.basename(f).includes(marker));
@@ -461,12 +463,15 @@ async function consolidateMetadata(videoId, info, infoFilePath) {
 // "Guarda", ma occupano spazio). Il file .part del video viene invece
 // deliberatamente preservato: yt-dlp lo userà per riprendere il download dal
 // punto in cui si era fermato al prossimo tentativo, invece di ripartire da zero.
-function cleanupFailedDownloadArtifacts(paths, videoId) {
+// Esportata solo per i test.
+export function cleanupFailedDownloadArtifacts(paths, videoId) {
   const marker = `[${videoId}]`;
   const videoDirFiles = existsSync(paths.videosDir) ? walkFiles(paths.videosDir) : [];
   for (const full of videoDirFiles) {
     const base = path.basename(full);
     if (!base.includes(marker)) continue;
+    // le tracce (audio/sottotitoli) sono file dell'utente, non scarti del video
+    if (isTrackFile(base)) continue;
     if (base.endsWith('.part') || /\.(mp4|mkv|webm)$/i.test(base)) continue;
     unlinkSync(full);
   }

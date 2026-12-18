@@ -3,6 +3,8 @@ import path from 'node:path';
 import { getPaths } from '../config.js';
 import { readCatalog, updateCatalog } from '../catalog/catalogStore.js';
 import { DOWNLOAD_STATE } from '../catalog/catalogSchema.js';
+import { trackFilesOf, applyTrackScan } from '../tracks/trackService.js';
+import { trackRelPath, scanTracks } from '../tracks/sidecars.js';
 import { deleteMetadata } from '../catalog/metadataStore.js';
 
 // yt-dlp non ricontrolla mai se il file esiste ancora: `--download-archive`
@@ -80,6 +82,12 @@ export async function removeVideoFromLibrary(id, { deleteFiles = false } = {}) {
         const dir = path.dirname(abs);
         // La sottocartella del creator si rimuove solo se resta vuota.
         removeDirIfEmpty(dir, paths.videosDir);
+      }
+      // anche le tracce accanto al video: senza di lui non servono a niente
+      for (const trackRel of trackFilesOf(video)) {
+        const abs = path.join(paths.videosDir, trackRel);
+        if (existsSync(abs)) unlinkSync(abs);
+        removeDirIfEmpty(path.dirname(abs), paths.videosDir);
       }
       const thumbRel = video.thumbnail?.localPath;
       if (thumbRel) {
@@ -356,10 +364,19 @@ export async function reorganizeLibrary({ dryRun = false } = {}) {
     if (!existsSync(m.toAbs)) {
       renameSync(m.fromAbs, m.toAbs);
     }
+    // Le tracce seguono il video sul nuovo nome. Si cercano sul disco (non nel
+    // catalogo) così si spostano anche quelle aggiunte a mano.
+    const found = scanTracks(paths.videosDir, m.from);
+    for (const t of [...found.audio, ...found.subtitles]) {
+      const trackTo = path.join(paths.videosDir, trackRelPath(m.to, t.lang, path.extname(t.file).slice(1)));
+      const trackFrom = path.join(paths.videosDir, t.file);
+      if (!existsSync(trackTo)) renameSync(trackFrom, trackTo);
+    }
     await updateCatalog((cat) => {
       const v = cat.videos[m.id];
       if (v) {
         v.video.localPath = m.to;
+        applyTrackScan(v, paths.videosDir);
         v.updatedAt = new Date().toISOString();
       }
     });

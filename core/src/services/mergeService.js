@@ -86,6 +86,9 @@ function normalizeIncomingVideo(video) {
   return {
     ...video,
     download: 'none',
+    // le tracce sono file accanto al video, che qui non viene copiato
+    tracks: { audio: [], subtitles: [] },
+    tracksExcluded: { audio: [], subtitles: [] },
     video: {
       localPath: null, formatId: null, container: null, videoCodec: null,
       audioCodec: null, bitrateKbps: null, sizeBytes: null, sha256: null,

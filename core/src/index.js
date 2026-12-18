@@ -93,6 +93,7 @@ import {
   mergeTrackInfo
 } from './tracks/sidecars.js';
 import { cleanAutoVtt } from './tracks/vtt.js';
+import { applyTrackScan, removeTrack, trackFilesOf } from './tracks/trackService.js';
 import { onJobNote } from './jobs/jobManager.js';
 
 // interruptible (M51): solo i due job di download vero e proprio (lunghi,
@@ -346,5 +347,8 @@ export {
   trackRelPath,
   scanTracks,
   mergeTrackInfo,
-  cleanAutoVtt
+  cleanAutoVtt,
+  applyTrackScan,
+  removeTrack,
+  trackFilesOf
 };

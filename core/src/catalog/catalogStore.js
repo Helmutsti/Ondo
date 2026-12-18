@@ -3,6 +3,7 @@ import { getPaths } from '../config.js';
 import { DOWNLOAD_STATE, migrateVideoToFlags, migrateVideoToSources, normalizeVideoAxes } from './catalogSchema.js';
 import { locateCurrentFile, buildVideoFileIndex } from '../services/libraryService.js';
 import { getDb, onDbClosed, writeTransaction } from './db.js';
+import { applyTrackScan } from '../tracks/trackService.js';
 import { ensureProfiles } from './profiles.js';
 import { COLLECTIONS, KV_FIELDS, readCatalogFrom } from './sqlite.js';
 
@@ -131,6 +132,11 @@ function reconcileWithDisk(cat, paths) {
       }
     } else if (video.download === DOWNLOAD_STATE.DOWNLOADED) {
       clearFileFields(video);
+      video.updatedAt = new Date().toISOString();
+      changed = true;
+    }
+    // Le tracce accanto al video seguono il disco (aggiunte o tolte a mano).
+    if (applyTrackScan(video, paths.videosDir)) {
       video.updatedAt = new Date().toISOString();
       changed = true;
     }
