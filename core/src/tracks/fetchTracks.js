@@ -3,6 +3,7 @@
 // fallisce non deve portarsi dietro le altre, né il video.
 import { readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { runYtdlp, baseYtdlpArgs } from '../ytdlp/ytdlpWrapper.js';
 import { readCatalog } from '../catalog/catalogStore.js';
 import { wantedLanguages } from './languages.js';
@@ -63,7 +64,7 @@ const escapeTemplate = (s) => s.replace(/%/g, '%%');
  * prende il nome definitivo: un file a metà non viene mai scambiato per una
  * traccia buona dalla scansione del disco.
  */
-export async function fetchTracks({ paths, url, videoRel, plan, onLog = () => {}, onProgress = () => {}, signal, run = runYtdlp }) {
+export async function fetchTracks({ paths, url, videoRel, plan, onLog = () => {}, onProgress = () => {}, signal, run = runYtdlp, retryDelayMs = 15000 }) {
   const absVideo = path.join(paths.videosDir, videoRel);
   const dir = path.dirname(absVideo);
   const base = path.basename(absVideo, path.extname(absVideo));
@@ -138,7 +139,18 @@ export async function fetchTracks({ paths, url, videoRel, plan, onLog = () => {}
   for (const { kind, item, label, fn } of steps) {
     onLog(`Scarico la traccia ${label} ${item.lang}...`);
     try {
-      await fn(item);
+      try {
+        await fn(item);
+      } catch (err) {
+        // YouTube risponde 429 alle traduzioni automatiche quando se ne
+        // chiedono parecchie di fila: dopo una pausa di solito passano. Un solo
+        // nuovo tentativo, e la pausa si interrompe con il resto.
+        if (kind !== 'subtitles' || signal?.aborted || !/429/.test(err?.message ?? '')) throw err;
+        removeTmp(item.lang);
+        onLog(`YouTube chiede di rallentare (429): riprovo i sottotitoli ${item.lang} tra ${Math.round(retryDelayMs / 1000)} s...`);
+        await sleep(retryDelayMs, undefined, { signal });
+        await fn(item);
+      }
       if (kind === 'audio') added.audio.push(item.lang);
       else added.subtitles.push({ lang: item.lang, auto: Boolean(item.auto) });
     } catch (err) {
@@ -174,11 +186,12 @@ export function tracksAfterFetch(videosDir, videoRel, previousTracks, added) {
  * Non fa mai fallire il download del video: ogni problema è un avviso nel
  * log. Solo l'interruzione manuale risale.
  */
-export async function addTracksAfterDownload(paths, { videoId, url, videoRel, info, onLog = () => {}, onProgress = () => {}, signal }) {
+export async function addTracksAfterDownload(paths, { videoId, url, videoRel, info, onLog = () => {}, signal },
+  { readCatalogFn = readCatalog, wanted = wantedLanguages, run, retryDelayMs } = {}) {
   let previous;
   let added = { audio: [], subtitles: [] };
   try {
-    const catalog = await readCatalog();
+    const catalog = await readCatalogFn();
     const video = catalog?.videos?.[videoId];
     previous = video?.tracks;
     const excluded = video?.tracksExcluded ?? { audio: [], subtitles: [] };
@@ -187,12 +200,17 @@ export async function addTracksAfterDownload(paths, { videoId, url, videoRel, in
     const plan = planTracks({
       info,
       have,
-      wantAudio: wantedLanguages('audio'),
-      wantSubtitles: wantedLanguages('subtitles'),
+      wantAudio: wanted('audio'),
+      wantSubtitles: wanted('subtitles'),
       excluded
     });
     if (plan.audio.length || plan.subtitles.length) {
-      const res = await fetchTracks({ paths, url, videoRel, plan, onLog, onProgress, signal });
+      // Niente onProgress del video: la barra, già al 100%, tornerebbe a zero
+      // per ogni traccia.
+      const res = await fetchTracks({
+        paths, url, videoRel, plan, onLog, signal,
+        ...(run && { run }), ...(retryDelayMs !== undefined && { retryDelayMs })
+      });
       added = res.added;
       for (const f of res.failed) {
         onLog(`⚠ Traccia ${f.kind === 'audio' ? 'audio' : 'sottotitoli'} ${f.lang} non scaricata: ${f.error}`);
@@ -203,4 +221,24 @@ export async function addTracksAfterDownload(paths, { videoId, url, videoRel, in
     onLog(`⚠ Tracce non scaricate: ${err?.message ?? String(err)}`);
   }
   return tracksAfterFetch(paths.videosDir, videoRel, previous, added);
+}
+
+/**
+ * Il passo delle tracce dentro downloadVideo. Qui il video è già finito nella
+ * libreria e i suoi metadati salvati: un'interruzione arrivata adesso ferma le
+ * tracce ma non deve buttare il video (il job lo rimetterebbe «da scaricare» e
+ * lo riscaricherebbe da capo). Si registrano le tracce che sono sul disco.
+ */
+export async function runTrackStep(paths, opts, deps = {}) {
+  try {
+    return await addTracksAfterDownload(paths, opts, deps);
+  } catch (err) {
+    if (!opts.signal?.aborted) throw err; // addTracksAfterDownload non lancia altro
+    (opts.onLog ?? (() => {}))('■ Tracce interrotte: il video resta scaricato.');
+    let previous;
+    try {
+      previous = (await (deps.readCatalogFn ?? readCatalog)())?.videos?.[opts.videoId]?.tracks;
+    } catch { /* senza catalogo si perde solo il flag «automatici» */ }
+    return tracksAfterFetch(paths.videosDir, opts.videoRel, previous, { audio: [], subtitles: [] });
+  }
 }

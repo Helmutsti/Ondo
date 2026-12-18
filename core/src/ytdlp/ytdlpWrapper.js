@@ -12,7 +12,7 @@ import { probeResolution } from './probe.js';
 import { removeFromDownloadArchive } from '../services/libraryService.js';
 import { stagingDirFor, removeStagingDir, moveFile } from '../lib/scratch.js';
 import { availableAudio, availableSubtitles } from '../tracks/available.js';
-import { addTracksAfterDownload } from '../tracks/fetchTracks.js';
+import { runTrackStep } from '../tracks/fetchTracks.js';
 
 // YouTube richiede un runtime JavaScript per decifrare le firme dei formati
 // video: senza, alcuni download falliscono con HTTP 403 a metà (verificato).
@@ -650,15 +650,11 @@ export async function downloadVideo(videoId, url, { onLog = () => {}, onProgress
   // Tracce extra (audio doppiato, sottotitoli) accanto al video ormai nella
   // libreria. Si usa l'info.json appena letto e non i metadati salvati:
   // setMetadata scarta `automatic_captions`, senza cui non si troverebbe
-  // nessun sottotitolo automatico. Non lancia mai, tranne all'interruzione.
-  try {
-    fields.tracks = await addTracksAfterDownload(paths, {
-      videoId, url, videoRel: fields.video.localPath, info, onLog, onProgress, signal
-    });
-  } catch (err) {
-    if (signal?.aborted) throw new Error('Download interrotto dall\'utente.');
-    throw err;
-  }
+  // nessun sottotitolo automatico. Non lancia mai: nemmeno un'interruzione
+  // qui deve far perdere il video già scaricato (vedi runTrackStep).
+  fields.tracks = await runTrackStep(paths, {
+    videoId, url, videoRel: fields.video.localPath, info, onLog, signal
+  });
   return fields;
 }
 

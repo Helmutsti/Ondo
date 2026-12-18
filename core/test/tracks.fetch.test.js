@@ -8,7 +8,9 @@ import {
   subtitleArgs,
   planTracks,
   fetchTracks,
-  tracksAfterFetch
+  tracksAfterFetch,
+  addTracksAfterDownload,
+  runTrackStep
 } from '../src/tracks/fetchTracks.js';
 
 const info = JSON.parse(readFileSync(new URL('./fixtures/info-multiaudio.json', import.meta.url)));
@@ -140,4 +142,85 @@ test('tracksAfterFetch: disco più il flag auto dei sottotitoli appena aggiunti'
   assert.deepEqual(t.audio.map((a) => [a.lang, a.codec]), [['it', 'aac']]);
   assert.deepEqual(t.subtitles.map((s) => [s.lang, s.auto]), [['de', true], ['it', true]]);
   assert.equal(t.subtitles[1].file, 'Ch/Titolo 100% [abc].it.vtt');
+});
+
+test('fetchTracks: 429 sui sottotitoli, pausa e un solo nuovo tentativo', async () => {
+  const { paths, dir } = library();
+  let calls = 0;
+  const logs = [];
+  const run = async (_paths, args) => {
+    calls += 1;
+    if (calls === 1) throw new Error('ERROR: HTTP Error 429: Too Many Requests');
+    writeFileSync(outputOf(args).replace('%(ext)s', 'it.vtt'), 'WEBVTT\n');
+  };
+  const plan = { audio: [], subtitles: [{ lang: 'it', code: 'it', auto: false }] };
+  const res = await fetchTracks({ paths, url: URL_VIDEO, videoRel: VIDEO_REL, plan, run, retryDelayMs: 1, onLog: (l) => logs.push(l) });
+  assert.equal(calls, 2);
+  assert.deepEqual(res, { added: { audio: [], subtitles: [{ lang: 'it', auto: false }] }, failed: [] });
+  assert.ok(logs.some((l) => l.includes('429')));
+  assert.ok(existsSync(join(dir, 'Titolo 100% [abc].it.vtt')));
+});
+
+test('fetchTracks: 429 ripetuto finisce tra i falliti', async () => {
+  const { paths } = library();
+  let calls = 0;
+  const run = async () => { calls += 1; throw new Error('HTTP Error 429'); };
+  const plan = { audio: [], subtitles: [{ lang: 'it', code: 'it', auto: true }] };
+  const res = await fetchTracks({ paths, url: URL_VIDEO, videoRel: VIDEO_REL, plan, run, retryDelayMs: 1 });
+  assert.equal(calls, 2);
+  assert.equal(res.failed.length, 1);
+});
+
+test('fetchTracks: interruzione durante la pausa del 429 rilancia', async () => {
+  const { paths, dir } = library();
+  const ctrl = new AbortController();
+  let calls = 0;
+  const run = async () => { calls += 1; setTimeout(() => ctrl.abort(), 5); throw new Error('HTTP Error 429'); };
+  const plan = { audio: [], subtitles: [{ lang: 'it', code: 'it', auto: true }] };
+  await assert.rejects(fetchTracks({ paths, url: URL_VIDEO, videoRel: VIDEO_REL, plan, run, retryDelayMs: 60000, signal: ctrl.signal }));
+  assert.equal(calls, 1);
+  assert.deepEqual(readdirSync(dir), ['Titolo 100% [abc].mp4']);
+});
+
+const wantIt = (kind) => (kind === 'audio' ? ['it'] : []);
+
+test('addTracksAfterDownload: scheda assente, nessun errore, tracce dal disco', async () => {
+  const { paths, dir } = library();
+  writeFileSync(join(dir, 'Titolo 100% [abc].de.vtt'), '');
+  const t = await addTracksAfterDownload(paths, { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info },
+    { readCatalogFn: async () => ({ videos: {} }), wanted: () => [], run: async () => { throw new Error('non deve partire'); } });
+  assert.deepEqual(t.audio, []);
+  assert.deepEqual(t.subtitles.map((s) => s.lang), ['de']);
+});
+
+test('addTracksAfterDownload: traccia fallita → avviso nel log, nessun errore', async () => {
+  const { paths } = library();
+  const logs = [];
+  const t = await addTracksAfterDownload(paths, { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info, onLog: (l) => logs.push(l) },
+    { readCatalogFn: async () => ({ videos: {} }), wanted: wantIt, run: async () => { throw new Error('HTTP 403'); } });
+  assert.deepEqual(t.audio, []);
+  assert.ok(logs.some((l) => /^⚠ Traccia audio it non scaricata: .*403/.test(l)), logs.join('\n'));
+});
+
+test('addTracksAfterDownload: l\'interruzione rilancia', async () => {
+  const { paths } = library();
+  const ctrl = new AbortController();
+  const run = async () => { ctrl.abort(); throw new Error('aborted'); };
+  await assert.rejects(addTracksAfterDownload(paths, { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info, signal: ctrl.signal },
+    { readCatalogFn: async () => ({ videos: {} }), wanted: wantIt, run }));
+});
+
+test('runTrackStep: interruzione nelle tracce non butta il video', async () => {
+  const { paths, dir } = library();
+  writeFileSync(join(dir, 'Titolo 100% [abc].en.vtt'), '');
+  const ctrl = new AbortController();
+  const logs = [];
+  const run = async () => { ctrl.abort(); throw new Error('aborted'); };
+  const previous = { audio: [], subtitles: [{ lang: 'en', auto: true }] };
+  const t = await runTrackStep(paths,
+    { videoId: 'abc', url: URL_VIDEO, videoRel: VIDEO_REL, info, signal: ctrl.signal, onLog: (l) => logs.push(l) },
+    { readCatalogFn: async () => ({ videos: { abc: { tracks: previous } } }), wanted: wantIt, run });
+  assert.ok(logs.includes('■ Tracce interrotte: il video resta scaricato.'));
+  assert.deepEqual(t.subtitles.map((s) => [s.lang, s.auto]), [['en', true]]);
+  assert.deepEqual(readdirSync(dir).sort(), ['Titolo 100% [abc].en.vtt', 'Titolo 100% [abc].mp4']);
 });
