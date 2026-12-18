@@ -4,6 +4,7 @@ import { MoreVertical, ExternalLink, CircleSlash, Download, Eye, EyeOff, Maximiz
 import { getVideo, listVideos, setHidden, setFavorite, triggerJob, refreshMetadata } from '../api/client.js';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { VideoCard } from '../components/VideoCard.jsx';
+import { TracksPanel } from '../components/TracksPanel.jsx';
 import { VideoMetadataPanel, VideoHistoryPanel } from '../components/VideoMetadataPanels.jsx';
 import { openMetadataWizard } from '../lib/metadataWizard.js';
 import { ignoreWithConfirm } from '../lib/ignoreAction.js';
@@ -399,7 +400,7 @@ export function VideoDetailPage() {
 
           {/* Schede (redesign R4.5): Descrizione · Metadati · Cronologia · File e qualità. */}
           <div className="d-tabs" role="tablist">
-            {[['desc', 'Descrizione'], ['meta', 'Metadati'], ['history', `Cronologia${video.metadataHistory?.length ? ` · ${video.metadataHistory.length}` : ''}`], ['file', 'File e qualità']].map(([key, label]) => (
+            {[['desc', 'Descrizione'], ['meta', 'Metadati'], ['history', `Cronologia${video.metadataHistory?.length ? ` · ${video.metadataHistory.length}` : ''}`], ['file', 'File e qualità'], ...(video.download === 'downloaded' ? [['tracks', 'Tracce']] : [])].map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label}</button>
             ))}
           </div>
@@ -444,6 +445,7 @@ export function VideoDetailPage() {
           )}
           {tab === 'meta' && <VideoMetadataPanel video={video} onChange={setVideo} />}
           {tab === 'history' && <VideoHistoryPanel video={video} onChange={setVideo} />}
+          {tab === 'tracks' && <TracksPanel videoId={video.id} downloaded={video.download === 'downloaded'} onChanged={reload} />}
           {tab === 'file' && (
             <>
           {techFields.length > 0 && (

@@ -2047,3 +2047,12 @@ html[data-discreet] .player-audio.revealed .player-audio-bg { filter: blur(24px)
 @media (max-width: 880px) and (prefers-reduced-motion: reduce) {
   .menu-backdrop, .menu-list { animation: none; }
 }
+
+/* Pannello «Tracce audio e sottotitoli» (pagina video) */
+.tracks-panel { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); padding: 14px 18px; display: flex; flex-direction: column; gap: 18px; }
+.tracks-note { font-size: 13px; color: var(--muted); }
+.tracks-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+.tracks-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.tracks-kind { font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--faint); margin: 8px 0 2px; }
+.tracks-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; font-size: 13.5px; color: var(--ink); }
+.tracks-check { justify-content: flex-start; cursor: pointer; }
