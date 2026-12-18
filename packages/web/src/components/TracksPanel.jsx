@@ -1,17 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { getVideoTracks, addVideoTracks, removeVideoTrack, getJob } from '../api/client.js';
 import { showToast, updateToast } from '../lib/toast.js';
 import { confirmDialog } from '../lib/dialog.js';
 
-// Aspetta la fine del job (success/failed) con polling leggero.
-function waitJob(jobId) {
+// Aspetta la fine del job (success/failed) con polling leggero. Si ferma se il
+// pannello sparisce (isAlive() falso → null) e dopo troppi errori di fila
+// (es. job inesistente) invece di insistere all'infinito.
+const MAX_ERRORI = 10;
+function waitJob(jobId, isAlive) {
   return new Promise((resolve) => {
+    let errori = 0;
     const tick = async () => {
+      if (!isAlive()) return resolve(null);
       try {
         const j = await getJob(jobId);
+        errori = 0;
         if (j && (j.status === 'success' || j.status === 'failed')) return resolve(j);
-      } catch { /* riprova */ }
+      } catch (e) {
+        if (++errori >= MAX_ERRORI) return resolve({ status: 'failed', error: { message: e.message } });
+      }
       setTimeout(tick, 600);
     };
     tick();
@@ -27,19 +35,32 @@ export function TracksPanel({ videoId, downloaded, onChanged }) {
   const [sel, setSel] = useState({ audio: [], subtitles: [] });
   const [busy, setBusy] = useState(false);
 
+  // La risposta di YouTube può arrivare tardi: va scartata se nel frattempo il
+  // pannello è stato smontato o è passato a un altro video, altrimenti i codici
+  // di una lingua di A finirebbero nel «Scarica» di B.
+  const aliveRef = useRef(true);
+  const idRef = useRef(videoId);
+  idRef.current = videoId;
+  const busyRef = useRef(false);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  const current = (id) => aliveRef.current && idRef.current === id;
+
   const load = useCallback(() => {
+    const id = videoId;
     setError(null);
-    return getVideoTracks(videoId).then(setData).catch((e) => setError(e.message));
+    setData(null);
+    return getVideoTracks(id)
+      .then((d) => { if (current(id)) setData(d); })
+      .catch((e) => { if (current(id)) setError(e.message); });
   }, [videoId]);
 
   useEffect(() => {
-    setData(null);
     setSel({ audio: [], subtitles: [] });
     if (downloaded) load();
   }, [videoId, downloaded, load]);
 
   if (!downloaded) return null;
-  if (error) return <div className="tracks-panel"><div className="tracks-note">{error}</div></div>;
+  if (error) return <div className="tracks-panel"><div className="tracks-note">{error}</div><div><button className="btn" onClick={load}>Riprova</button></div></div>;
   if (!data) return <div className="tracks-panel"><div className="tracks-note">Chiedo a YouTube quali lingue ci sono…</div></div>;
 
   const presentAudio = data.present?.audio ?? [];
@@ -55,9 +76,10 @@ export function TracksPanel({ videoId, downloaded, onChanged }) {
     setSel((s) => ({ ...s, [kind]: s[kind].includes(lang) ? s[kind].filter((l) => l !== lang) : [...s[kind], lang] }));
   }
 
-  async function refreshAll() {
+  async function refreshAll(id) {
+    if (!current(id)) return;
     await load();
-    onChanged?.();
+    if (current(id)) onChanged?.();
   }
 
   async function remove(kind, t) {
@@ -68,28 +90,39 @@ export function TracksPanel({ videoId, downloaded, onChanged }) {
       danger: true,
     });
     if (!ok) return;
+    const id = videoId;
     try {
       await removeVideoTrack(videoId, kind, t.lang);
     } catch (e) {
       showToast(`Impossibile togliere la traccia (${e.message})`, 'error');
     }
-    await refreshAll();
+    await refreshAll(id);
   }
 
   async function download() {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const id = videoId;
     setBusy(true);
     const toastId = showToast('Scarico le tracce selezionate…', 'info', 0);
     try {
       const { jobId } = await addVideoTracks(videoId, sel);
-      const job = await waitJob(jobId);
+      const job = await waitJob(jobId, () => current(id));
+      if (!job) {
+        // Pannello chiuso: il job prosegue, il toast non deve restare appeso.
+        updateToast(toastId, { message: 'Download tracce in corso: lo trovi in Cronologia.', type: 'info' });
+        return;
+      }
       if (job.status === 'failed') updateToast(toastId, { message: `Download tracce fallito (${job.error?.message ?? 'errore sconosciuto'})`, type: 'error' });
       else updateToast(toastId, { message: 'Tracce scaricate.', type: 'success' });
-      setSel({ audio: [], subtitles: [] });
+      if (current(id)) setSel({ audio: [], subtitles: [] });
     } catch (e) {
       updateToast(toastId, { message: `Download tracce fallito (${e.message})`, type: 'error' });
+    } finally {
+      busyRef.current = false;
+      if (current(id)) setBusy(false);
     }
-    await refreshAll();
-    setBusy(false);
+    await refreshAll(id);
   }
 
   const renderPresent = (kind, list) => list.map((t) => (

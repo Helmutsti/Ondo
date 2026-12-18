@@ -62,6 +62,8 @@ export function VideoDetailPage() {
   useEffect(() => { if (lastFinished && video) reload(); }, [lastFinished]);
 
   useEffect(reload, [id]);
+  // La scheda «Tracce» esiste solo per i video scaricati.
+  useEffect(() => { if (tab === 'tracks' && video && video.download !== 'downloaded') setTab('desc'); }, [tab, video?.download]);
   useEffect(() => { autoplayedRef.current = false; }, [id]);
   useEffect(() => setDescExpanded(false), [id]);
 
@@ -445,7 +447,7 @@ export function VideoDetailPage() {
           )}
           {tab === 'meta' && <VideoMetadataPanel video={video} onChange={setVideo} />}
           {tab === 'history' && <VideoHistoryPanel video={video} onChange={setVideo} />}
-          {tab === 'tracks' && <TracksPanel videoId={video.id} downloaded={video.download === 'downloaded'} onChanged={reload} />}
+          {tab === 'tracks' && <TracksPanel key={video.id} videoId={video.id} downloaded={video.download === 'downloaded'} onChanged={reload} />}
           {tab === 'file' && (
             <>
           {techFields.length > 0 && (
