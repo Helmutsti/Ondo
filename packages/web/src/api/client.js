@@ -67,6 +67,15 @@ export const downloadVideoById = (id, { audioStrategy, deleteFirst, maxHeight } 
     body: JSON.stringify({ audioStrategy, deleteFirst, maxHeight })
   });
 
+// Tracce extra di un video: { present, excluded, available, live }.
+export const getVideoTracks = (id) => request(`/api/videos/${encodeURIComponent(id)}/tracks`);
+// Avvia il job che scarica le lingue scelte ({ audio: ['en'], subtitles: ['it'] }) → { jobId }.
+export const addVideoTracks = (id, { audio = [], subtitles = [] }) =>
+  request(`/api/videos/${encodeURIComponent(id)}/tracks`, { method: 'POST', body: JSON.stringify({ audio, subtitles }) });
+// Toglie una traccia ('audio' | 'subtitles') e ricorda di non rimetterla → video aggiornato.
+export const removeVideoTrack = (id, kind, lang) =>
+  request(`/api/videos/${encodeURIComponent(id)}/tracks/${encodeURIComponent(kind)}/${encodeURIComponent(lang)}`, { method: 'DELETE' });
+
 export const searchVideos = (q, limit) => request(`/api/search${qs({ q, limit })}`);
 
 // Profili creator: uno o più canali della stessa persona.
@@ -152,6 +161,10 @@ export const setDefaultQuality = ({ kind, height }) =>
 
 // Download/job in parallelo (stesso menu della CLI, default 1): alzarlo fa
 // partire subito quelli in coda, abbassarlo non interrompe quelli in corso.
+// Lingue delle tracce extra scaricate con ogni video: [{ code, audio, subtitles }].
+export const setLanguagesConfig = (languages) =>
+  request('/api/config/languages', { method: 'POST', body: JSON.stringify({ languages }) });
+
 export const setParallel = (parallel) =>
   request('/api/config/parallel', { method: 'POST', body: JSON.stringify({ parallel }) });
 

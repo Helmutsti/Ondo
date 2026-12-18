@@ -4,7 +4,7 @@ import { channelKey, videoCategory } from '@catalog/core';
 // (possono includere sottocartelle per creator, vedi "Archivio canonico per
 // creator" in documentazione.md). Qui si aggiunge l'URL pronto all'uso per il
 // frontend, incapsulando dove vive il media server-side.
-function encodeRelPath(relPath) {
+export function encodeRelPath(relPath) {
   return relPath
     .split(/[\\/]/)
     .map(encodeURIComponent)
@@ -77,6 +77,12 @@ export function toPublicVideo(video, creatorIndex = {}) {
     locks: video.locks ?? [],
     videoUrl: video.video?.localPath ? `/media/videos/${encodeRelPath(video.video.localPath)}` : null,
     thumbnailUrl: resolveThumbnailUrl(video),
+    // I sottotitoli li carica il player dall'URL; l'audio si cambia da dentro
+    // il flusso (vod-stream), quindi lì basta l'elenco.
+    tracks: {
+      audio: video.tracks?.audio ?? [],
+      subtitles: (video.tracks?.subtitles ?? []).map((s) => ({ ...s, url: `/media/videos/${encodeRelPath(s.file)}` }))
+    },
     channel: {
       ...video.channel,
       profileId: creator?.profileId ?? null,

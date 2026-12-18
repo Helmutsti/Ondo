@@ -1,6 +1,7 @@
 import { registerJobHandler, triggerJob, getJob, listJobs, listActivity, deleteJob, cancelJob, clearJobs, onJobLog, onJobStatus, onJobProgress, getPoolStatus, getJobParallelism, setJobParallelism, getMetadataParallelism, setMetadataParallelism, nudgeJobPool } from './jobs/jobManager.js';
 import { downloadPendingJob } from './jobs/jobs/downloadPending.js';
 import { downloadSingleJob } from './jobs/jobs/downloadSingle.js';
+import { addTracksJob } from './jobs/jobs/addTracks.js';
 import { enrichSourceJob } from './jobs/jobs/enrichSource.js';
 import { addSourceJob } from './jobs/jobs/addSource.js';
 import { addVideoJob } from './jobs/jobs/addVideo.js';
@@ -93,7 +94,7 @@ import {
   mergeTrackInfo
 } from './tracks/sidecars.js';
 import { cleanAutoVtt } from './tracks/vtt.js';
-import { applyTrackScan, removeTrack, trackFilesOf } from './tracks/trackService.js';
+import { applyTrackScan, removeTrack, trackFilesOf, getTrackOptions } from './tracks/trackService.js';
 import { onJobNote } from './jobs/jobManager.js';
 
 // interruptible (M51): solo i due job di download vero e proprio (lunghi,
@@ -101,6 +102,7 @@ import { onJobNote } from './jobs/jobManager.js';
 // secondi, interromperli non è stato ritenuto utile.
 registerJobHandler('downloadPending', downloadPendingJob, { interruptible: true });
 registerJobHandler('downloadSingle', downloadSingleJob, { interruptible: true });
+registerJobHandler('addTracks', addTracksJob, { interruptible: true });
 registerJobHandler('enrichSource', enrichSourceJob);
 // Aggiunta "istantanea" dalla pagina Sorgenti (M39): l'intera operazione di
 // aggiunta (playlist o singolo video) gira come un job in coda — mai il
@@ -350,5 +352,6 @@ export {
   cleanAutoVtt,
   applyTrackScan,
   removeTrack,
-  trackFilesOf
+  trackFilesOf,
+  getTrackOptions
 };

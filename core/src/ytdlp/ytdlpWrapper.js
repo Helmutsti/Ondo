@@ -192,7 +192,7 @@ export async function resolveVideoInfo(url) {
     throw new Error('Questo link punta a una playlist/canale, non a un singolo video — usa "Gestisci fonti" per una playlist.');
   }
 
-  return {
+  const resolved = {
     id: info.id,
     title: info.title ?? null,
     extractor: info.extractor ?? null,
@@ -206,6 +206,11 @@ export async function resolveVideoInfo(url) {
     // essere arrivato dopo il download): servono a chi aggiunge tracce a mano.
     availableTracks: { audio: availableAudio(info), subtitles: availableSubtitles(info) }
   };
+  // Il JSON grezzo serve a chi pianifica il download delle tracce (planTracks
+  // legge formats/subtitles/automatic_captions). Non enumerabile: così non
+  // finisce per sbaglio in una risposta HTTP o nel catalogo.
+  Object.defineProperty(resolved, 'raw', { value: info, enumerable: false });
+  return resolved;
 }
 
 // M55 — Analizza i formati esposti da un'estrazione yt-dlp (`-J`) per capire se

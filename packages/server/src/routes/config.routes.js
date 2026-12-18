@@ -3,6 +3,7 @@ import {
   getPaths, getCookiesStatus, saveCookiesFile, deleteCookiesFile,
   getQuality, setQuality, qualityLabel, sameQuality, QUALITY_LEVELS,
   getJobParallelism,
+  getLanguages, setLanguages, LANGUAGE_CHOICES, languageLabel,
   getMetadataParallelism,
   setMetadataParallelism, setJobParallelism
 } from '@catalog/core';
@@ -34,7 +35,9 @@ configRouter.get(
         current: sameQuality(q, quality)
       })),
       parallel: getJobParallelism(),
-      metadataParallel: getMetadataParallelism()
+      metadataParallel: getMetadataParallelism(),
+      languages: getLanguages(),
+      languageChoices: LANGUAGE_CHOICES.map((code) => ({ code, label: languageLabel(code) }))
     });
   })
 );
@@ -86,5 +89,14 @@ configRouter.post(
   '/config/metadata-parallel',
   asyncRoute(async (req, res) => {
     res.json({ metadataParallel: setMetadataParallelism(req.body?.metadataParallel) });
+  })
+);
+
+// Lingue delle tracce extra scaricate in automatico con ogni video:
+// [{ code, audio, subtitles }]. La valida e normalizza setLanguages.
+configRouter.post(
+  '/config/languages',
+  asyncRoute(async (req, res) => {
+    res.json({ languages: setLanguages(req.body?.languages) });
   })
 );

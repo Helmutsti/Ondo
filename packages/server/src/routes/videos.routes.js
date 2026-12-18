@@ -16,6 +16,8 @@ import {
   prepareSingleVideoDownload,
   analyzeVideoDownload,
   triggerJob,
+  getTrackOptions,
+  removeTrack,
   getCreatorIndex
 } from '@catalog/core';
 import { asyncRoute } from '../lib/asyncRoute.js';
@@ -84,6 +86,28 @@ videosRouter.post('/videos/:id/download', asyncRoute(async (req, res) => {
   }
   const { jobId } = triggerJob('downloadSingle', { videoId: req.params.id, audioStrategy, maxHeight });
   res.json({ jobId, videoId: req.params.id, audioStrategy: audioStrategy ?? null, maxHeight: maxHeight ?? null });
+}));
+
+// Tracce extra (audio doppiato, sottotitoli): cosa c'è, cosa l'utente ha tolto
+// e cosa si può aggiungere. `live: false` = YouTube non ha risposto e l'elenco
+// viene dai metadati salvati.
+videosRouter.get('/videos/:id/tracks', asyncRoute(async (req, res) => {
+  res.json(await getTrackOptions(req.params.id));
+}));
+
+videosRouter.post('/videos/:id/tracks', asyncRoute(async (req, res) => {
+  const { jobId } = triggerJob('addTracks', {
+    videoId: req.params.id,
+    audio: req.body?.audio ?? [],
+    subtitles: req.body?.subtitles ?? []
+  });
+  res.json({ jobId });
+}));
+
+videosRouter.delete('/videos/:id/tracks/:kind/:lang', asyncRoute(async (req, res) => {
+  const { id, kind, lang } = req.params;
+  const [video, avatars] = await Promise.all([removeTrack(id, kind, lang), getCreatorIndex()]);
+  res.json(toPublicVideo(video, avatars));
 }));
 
 videosRouter.get('/search', asyncRoute(async (req, res) => {

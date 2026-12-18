@@ -34,7 +34,7 @@ let inFlight = 0;
 // disco) e tutto il resto — controlli delle fonti, metadati, aggiunte — che
 // sono richieste leggere ma tante. Così un recupero di metadati non aspetta
 // che finiscano dieci download, e viceversa.
-const DOWNLOAD_TYPES = new Set(['downloadSingle', 'downloadPending', 'quickDownload']);
+const DOWNLOAD_TYPES = new Set(['downloadSingle', 'downloadPending', 'quickDownload', 'addTracks']);
 const poolOf = (job) => (DOWNLOAD_TYPES.has(job.type) ? 'download' : 'metadata');
 const inFlightBy = { download: 0, metadata: 0 };
 

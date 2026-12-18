@@ -1,7 +1,10 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { getPaths } from '../config.js';
-import { updateCatalog } from '../catalog/catalogStore.js';
+import { readCatalog, updateCatalog } from '../catalog/catalogStore.js';
+import { readMetadata } from '../catalog/metadataStore.js';
+import { resolveVideoInfo } from '../ytdlp/ytdlpWrapper.js';
+import { availableAudio, availableSubtitles } from './available.js';
 import { DOWNLOAD_STATE } from '../catalog/catalogSchema.js';
 import { scanTracks, mergeTrackInfo } from './sidecars.js';
 
@@ -52,4 +55,25 @@ export async function removeTrack(videoId, kind, lang) {
     video.updatedAt = new Date().toISOString();
     return video;
   });
+}
+
+// Cosa si può aggiungere a un video: ciò che YouTube offre adesso (`live: true`)
+// oppure, se non risponde, quanto si ricava dai metadati salvati. Quelli non
+// hanno `automatic_captions`, quindi nel ripiego mancano i sottotitoli
+// automatici: va bene, l'elenco è solo un po' più corto.
+export async function getTrackOptions(videoId) {
+  const video = (await readCatalog()).videos[videoId];
+  if (!video) throw new Error(`Video non trovato nel catalogo: ${videoId}`);
+  const present = video.tracks ?? { audio: [], subtitles: [] };
+  const excluded = video.tracksExcluded ?? { audio: [], subtitles: [] };
+  try {
+    const { availableTracks } = await resolveVideoInfo(video.webpageUrl);
+    return { present, excluded, available: availableTracks, live: true };
+  } catch {
+    const info = await readMetadata(videoId);
+    const available = info
+      ? { audio: availableAudio(info), subtitles: availableSubtitles(info) }
+      : { audio: [], subtitles: [] };
+    return { present, excluded, available, live: false };
+  }
 }
