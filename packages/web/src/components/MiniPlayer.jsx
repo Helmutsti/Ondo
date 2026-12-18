@@ -8,10 +8,11 @@ import {
 } from '../lib/playerStore.js';
 import { useQueueAdvance } from '../hooks/useQueueAdvance.js';
 import { useMediaSession } from '../hooks/useMediaSession.js';
-import { PlayerControls, PlayerSettings } from './PlayerControls.jsx';
+import { PlayerControls, PlayerSettings, PlayerSubtitles } from './PlayerControls.jsx';
 import { attachVideo, watchBuffering } from 'vod-stream/client';
 import { apiUrl } from '../lib/apiBase.js';
 import { useDiscreet, revealPlayer, concealPlayer } from '../lib/discreetStore.js';
+import { loadSubtitlePref, saveSubtitlePref, pickSubtitleLang } from '../lib/subtitles.js';
 
 // Mini-player desktop-only (scelta di scope M54): su schermo piccolo vale il
 // comportamento attuale (il video si ferma al cambio pagina), così non resta
@@ -26,6 +27,8 @@ function loadQuality() {
 function saveQuality(q) {
   try { localStorage.setItem(QUALITY_KEY, q); } catch { /* modalità privata */ }
 }
+
+const NO_SUBTITLES = [];
 
 function isDesktopViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(min-width: 641px)').matches;
@@ -59,8 +62,17 @@ export function MiniPlayer() {
   const [videoNode, setVideoNode] = useState(null);
   const bindVideo = useCallback((el) => { videoRef.current = el; setVideoEl(el); setVideoNode(el); }, []);
   const streamRef = useRef(null);
-  const [stream, setStream] = useState({ quality: null, qualities: [], info: null });
+  const [stream, setStream] = useState({ quality: null, qualities: [], info: null, audioTracks: [], audioTrack: null });
+  const sync = useCallback((p) => setStream({
+    quality: p.quality, qualities: p.qualities, info: p.info, audioTracks: p.audioTracks, audioTrack: p.audioTrack
+  }), []);
+  // Lingua audio in arrivo: dal file originale si ricarica la sorgente (HLS),
+  // ci vuole un attimo e va detto.
+  const [audioPending, setAudioPending] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [subtitlesOpen, setSubtitlesOpen] = useState(false);
+  // Lingua dei sottotitoli mostrata (null = spenti).
+  const [subtitleLang, setSubtitleLang] = useState(null);
   // Il file non si riesce a riprodurre in nessun modo (vuoto, rovinato).
   const [failed, setFailed] = useState(false);
   const floatHomeRef = useRef(null);
@@ -175,7 +187,6 @@ export function MiniPlayer() {
     // conversione non tengono il passo. Mai in pausa.
     const stopWatching = watchBuffering(el, setBuffering);
     setFailed(false);
-    const sync = (p) => setStream({ quality: p.quality, qualities: p.qualities, info: p.info });
     attachVideo(el, {
       infoUrl: apiUrl(`/media/stream/${encodeURIComponent(videoId)}/info.json`),
       directUrl,
@@ -183,7 +194,9 @@ export function MiniPlayer() {
       loadHls: () => import('hls.js').then((m) => m.default),
       // Anche i ripieghi automatici (file illeggibile → HLS) cambiano la qualità.
       onQualityChange: () => { if (player) sync(player); },
-      onError: () => { setFailed(true); setSettingsOpen(false); }
+      // Con un'altra lingua cambiano anche le qualità offerte («Originale» no).
+      onAudioTrackChange: () => { if (player) sync(player); },
+      onError: () => { setFailed(true); setSettingsOpen(false); setSubtitlesOpen(false); }
     }).then((p) => {
       if (cancelled) { p.destroy(); return; }
       player = p;
@@ -196,6 +209,8 @@ export function MiniPlayer() {
       stopWatching();
       setBuffering(false);
       setSettingsOpen(false);
+      setSubtitlesOpen(false);
+      setAudioPending(false);
       if (streamRef.current === player) streamRef.current = null;
       player?.destroy();
     };
@@ -220,6 +235,80 @@ export function MiniPlayer() {
     saveQuality(q);
     streamRef.current?.setQuality(q);
   }
+
+  // Cambio di lingua audio: «Preparo l'audio…» finché il player non ha finito.
+  // Non si spegne su onAudioTrackChange: dal file originale scatta PRIMA di
+  // ricaricare, cioè proprio all'inizio dell'attesa. Se la lingua non c'è il
+  // player resta sulla sua (e lo stato sotto lo rispecchia).
+  function chooseAudioTrack(id) {
+    const p = streamRef.current;
+    if (!p || id === p.audioTrack) return;
+    setAudioPending(true);
+    p.setAudioTrack(id).catch(() => {}).finally(() => {
+      if (streamRef.current !== p) return;
+      setAudioPending(false);
+      sync(p);
+    });
+  }
+
+  // Sottotitoli: file .vtt a parte, aggiunti come <track> del <video> (sotto).
+  // All'apertura di un video vale la lingua preferita, se c'è; se cambiano
+  // le tracce dello stesso video (scheda «Tracce») si tiene la scelta finché
+  // quella lingua esiste ancora.
+  const subtitles = current?.subtitles ?? NO_SUBTITLES;
+  const subtitlesKey = subtitles.map((s) => `${s.lang} ${s.url}`).join('|');
+  const subtitlesVideoRef = useRef(null);
+  useEffect(() => {
+    if (subtitlesVideoRef.current !== videoId) {
+      subtitlesVideoRef.current = videoId;
+      setSubtitleLang(pickSubtitleLang(subtitles, loadSubtitlePref()));
+      return;
+    }
+    setSubtitleLang((lang) => pickSubtitleLang(subtitles, lang));
+  }, [videoId, subtitlesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function chooseSubtitles(lang) {
+    setSubtitleLang(lang);
+    saveSubtitlePref(lang);
+  }
+  // Tasto C: spenti ↔ la lingua preferita (o la prima che c'è).
+  function toggleSubtitles() {
+    if (subtitleLang) { chooseSubtitles(null); return; }
+    if (subtitles.length) chooseSubtitles(pickSubtitleLang(subtitles, loadSubtitlePref()) ?? subtitles[0].lang);
+  }
+
+  // Mostra la traccia scelta, spegne le altre. Si riapplica: al cambio di
+  // sorgente (file ↔ HLS) i <track> restano ma alcuni browser ne azzerano lo
+  // stato; e hls.js, quando sceglie i suoi sottotitoli (qui nessuno), spegne
+  // ogni traccia di testo che trova. Se invece la cambia l'utente dal menu di
+  // sistema (iPhone, schermo intero nativo) si segue la sua scelta.
+  useEffect(() => {
+    const el = videoNode;
+    if (!el) return undefined;
+    const ours = () => Array.from(el.querySelectorAll('track'), (t) => ({ lang: t.getAttribute('srclang'), track: t.track }));
+    const apply = () => {
+      for (const { lang, track } of ours()) {
+        const mode = lang === subtitleLang ? 'showing' : 'disabled';
+        if (track.mode !== mode) track.mode = mode;
+      }
+    };
+    const onChange = () => {
+      const list = ours();
+      const showing = list.find((t) => t.track.mode === 'showing');
+      if (showing && showing.lang !== subtitleLang) { chooseSubtitles(showing.lang); return; }
+      if (!showing && subtitleLang && el.webkitDisplayingFullscreen) { chooseSubtitles(null); return; }
+      apply();
+    };
+    apply();
+    el.addEventListener('loadedmetadata', apply);
+    el.textTracks.addEventListener('addtrack', apply);
+    el.textTracks.addEventListener('change', onChange);
+    return () => {
+      el.removeEventListener('loadedmetadata', apply);
+      el.textTracks.removeEventListener('addtrack', apply);
+      el.textTracks.removeEventListener('change', onChange);
+    };
+  }, [videoNode, subtitleLang, subtitlesKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // X del riquadro flottante: ferma la riproduzione e chiude. Se però si è
   // sulla pagina del video (riquadro aperto con «minimizza») il player non va
@@ -267,7 +356,14 @@ export function MiniPlayer() {
         onPlay={() => { consumePendingPlay(current.id); setStarted(true); setPlaying(true); }}
         onPause={() => setPlaying(false)}
         onEnded={handleEnded}
-      />
+      >
+        {/* Stessa origine della pagina (o del server media, con crossOrigin
+            se mai fosse altrove: i .vtt di un'altra origine il browser non li
+            carica senza CORS). La scelta la fa l'effetto sopra, non `default`. */}
+        {subtitles.map((s) => (
+          <track key={s.url} kind="subtitles" src={s.url} srcLang={s.lang} label={s.label} />
+        ))}
+      </video>
       {/* Modalità discreta: velo sfocato sopra l'immagine. Non intercetta i
           clic (i controlli nativi sotto restano usabili); "Mostra" lo toglie
           per il solo video corrente. */}
@@ -298,6 +394,9 @@ export function MiniPlayer() {
           <EyeOff size={13} />Nascondi
         </button>
       )}
+      {audioPending && (
+        <div className="player-note" role="status">Preparo l'audio…</div>
+      )}
       {buffering && (docked ? started : true) && (
         <div className="player-buffering" aria-label="Caricamento" role="status">
           <span className="player-buffering-ring" />
@@ -323,7 +422,12 @@ export function MiniPlayer() {
           compact={floating}
           quality={stream.quality}
           settingsOpen={settingsOpen && !floating}
-          setSettingsOpen={setSettingsOpen}
+          setSettingsOpen={(v) => { setSettingsOpen(v); if (v) setSubtitlesOpen(false); }}
+          hasSubtitles={subtitles.length > 0}
+          subtitlesOn={!!subtitleLang}
+          subtitlesOpen={subtitlesOpen && !floating}
+          setSubtitlesOpen={(v) => { setSubtitlesOpen(v); if (v) setSettingsOpen(false); }}
+          onToggleSubtitles={toggleSubtitles}
         />
       )}
       {settingsOpen && !floating && !failed && (
@@ -333,7 +437,19 @@ export function MiniPlayer() {
           qualities={stream.qualities}
           info={stream.info}
           onQuality={chooseQuality}
+          audioTracks={stream.audioTracks}
+          audioTrack={stream.audioTrack}
+          audioPending={audioPending}
+          onAudioTrack={chooseAudioTrack}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {subtitlesOpen && !floating && !failed && subtitles.length > 0 && (
+        <PlayerSubtitles
+          subtitles={subtitles}
+          lang={subtitleLang}
+          onChoose={chooseSubtitles}
+          onClose={() => setSubtitlesOpen(false)}
         />
       )}
       {floating && (

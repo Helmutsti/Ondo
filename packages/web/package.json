@@ -7,7 +7,8 @@
     "dev": "vite",
     "dev:lan": "vite --host",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "hls.js": "1.5.20",

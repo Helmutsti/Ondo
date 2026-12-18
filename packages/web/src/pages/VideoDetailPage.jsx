@@ -90,6 +90,7 @@ export function VideoDetailPage() {
   // `autoplayOnOpen` è attiva (default ON); l'avanzamento della coda resta
   // indipendente da questa preferenza. Best-effort: alcuni browser possono
   // bloccare l'autoplay con audio; in quel caso resta la copertina "Riproduci".
+  const subtitlesKey = (video?.tracks?.subtitles ?? []).map((s) => s.url).join('|');
   useEffect(() => {
     if (video?.download !== 'downloaded' || !video.videoUrl) return;
     const wantPlay = (autoplayOnOpen || !!location.state?.autoplay) && !autoplayedRef.current;
@@ -97,8 +98,11 @@ export function VideoDetailPage() {
     setCurrent(video, { play: wantPlay });
     // `!player.current`: se il player globale viene chiuso mentre si è qui,
     // la pagina se lo riprende (senza autoplay), invece di restare vuota.
+    // `subtitlesKey`: sottotitoli aggiunti o tolti dalla scheda «Tracce»
+    // arrivano al player senza ricaricare la pagina (stesso id: la
+    // riproduzione non si interrompe).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video?.id, video?.videoUrl, location.state, !player.current]);
+  }, [video?.id, video?.videoUrl, location.state, !player.current, subtitlesKey]);
 
   // Velocità, Picture in Picture, minimizza e schermo intero stanno nei
   // comandi sopra il video (components/PlayerControls.jsx).

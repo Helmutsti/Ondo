@@ -46,7 +46,7 @@ function loadAutoplayOnOpen() {
 }
 
 const STATE = (globalThis.__ondoPlayerState ??= {
-  current: null,       // { id, videoUrl, title, thumbnailUrl, channelName, durationSeconds }
+  current: null,       // { id, videoUrl, title, thumbnailUrl, channelName, durationSeconds, subtitles }
   playing: false,
   started: false,      // il video corrente è mai stato avviato (per la copertina "clicca per riprodurre")
   detached: false,     // il player è "staccato" nel riquadro flottante (persiste anche in pausa)
@@ -71,7 +71,10 @@ function toCurrent(video) {
     title: video.title ?? video.id,
     thumbnailUrl: video.thumbnailUrl ?? null,
     channelName: video.channel?.name ?? null,
-    durationSeconds: video.durationSeconds ?? null
+    durationSeconds: video.durationSeconds ?? null,
+    // Sottotitoli su file a parte ({ lang, label, auto, url }): il player li
+    // aggiunge come <track> del <video>.
+    subtitles: video.tracks?.subtitles ?? []
   };
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Play, Pause, Volume2, VolumeX, Settings, PictureInPicture2, Minimize2, Maximize, Minimize,
-  RotateCcw, RotateCw, ChevronLeft, ChevronRight, Check, Gauge, Layers
+  RotateCcw, RotateCw, ChevronLeft, ChevronRight, Check, Gauge, Layers, Languages, Captions
 } from 'lucide-react';
 import { formatDuration } from '../lib/format.js';
 import { setMinimized, useMiniPlayerEnabled } from '../lib/playerStore.js';
@@ -30,19 +30,25 @@ function fullscreenElement() {
 }
 
 // Comandi sopra il video, al posto di quelli nativi: play, barra, tempo,
-// volume, un ingranaggio con velocità e qualità (anche "solo audio"), PiP,
-// mini-player e schermo intero. Spariscono durante la riproduzione dopo un
+// volume, i sottotitoli (CC, se il video ne ha), un ingranaggio con velocità,
+// lingua audio e qualità (anche "solo audio"), PiP, mini-player e schermo
+// intero. Spariscono durante la riproduzione dopo un
 // attimo di inattività, restano in pausa.
 //
 // Tocco: un tocco mostra/nasconde, doppio tocco a sinistra/destra ±10 s.
 // Mouse: clic play/pausa, doppio clic schermo intero.
-// Tastiera (solo sulla pagina del video): spazio/K, J/L ±10 s, ←/→ ±5 s, F, M.
+// Tastiera (solo sulla pagina del video): spazio/K, J/L ±10 s, ←/→ ±5 s, F, M,
+// C (sottotitoli).
 //
 // `compact`: il riquadro flottante, solo play, barra e tempo.
 // Il menu delle impostazioni NON sta dentro .pc: su telefono è un pannello
 // fisso dal basso, e dentro un contenitore con z-index finirebbe sotto la
-// barra di navigazione. Lo rende MiniPlayer accanto (vedi `settings`).
-export function PlayerControls({ video, container, compact, quality, settingsOpen, setSettingsOpen }) {
+// barra di navigazione. Lo rende MiniPlayer accanto (vedi `settings`); così
+// anche il menu dei sottotitoli.
+export function PlayerControls({
+  video, container, compact, quality, settingsOpen, setSettingsOpen,
+  hasSubtitles, subtitlesOn, subtitlesOpen, setSubtitlesOpen, onToggleSubtitles
+}) {
   const miniEnabled = useMiniPlayerEnabled();
   const [, force] = useState(0);
   const [visible, setVisible] = useState(true);
@@ -84,7 +90,7 @@ export function PlayerControls({ video, container, compact, quality, settingsOpe
   const paused = !video || video.paused;
   const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
   const current = scrub != null ? scrub * duration : video?.currentTime ?? 0;
-  const pinned = paused || settingsOpen || scrub != null;
+  const pinned = paused || settingsOpen || subtitlesOpen || scrub != null;
 
   // Attività → mostra; poi, se sta andando, nasconde dopo un attimo.
   function poke() {
@@ -141,13 +147,14 @@ export function PlayerControls({ video, container, compact, quality, settingsOpe
   useEffect(() => {
     if (compact || !video) return undefined;
     function onKey(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || settingsOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || settingsOpen || subtitlesOpen) return;
       const k = e.key.toLowerCase();
       const actions = {
         ' ': togglePlay, k: togglePlay,
         j: () => seekBy(-SKIP_SECONDS), l: () => seekBy(SKIP_SECONDS),
         arrowleft: () => seekBy(-5), arrowright: () => seekBy(5),
-        f: toggleFullscreen, m: toggleMute
+        f: toggleFullscreen, m: toggleMute,
+        ...(hasSubtitles && { c: onToggleSubtitles })
       };
       // Le frecce su un controllo con focus (la barra) le gestisce lui.
       if (k.startsWith('arrow') && e.target !== document.body) return;
@@ -301,13 +308,24 @@ export function PlayerControls({ video, container, compact, quality, settingsOpe
           )}
           <span className="pc-time">{time(current)} <span className="pc-time-sep">/</span> {time(duration)}</span>
           <span className="pc-spacer" />
+          {!compact && hasSubtitles && (
+            <button
+              type="button"
+              className={`pc-btn pc-cc${subtitlesOn ? ' on' : ''}`}
+              onClick={() => setSubtitlesOpen(!subtitlesOpen)}
+              aria-label="Sottotitoli"
+              title="Sottotitoli (C)"
+            >
+              <Captions size={20} />
+            </button>
+          )}
           {!compact && (
             <button
               type="button"
               className={`pc-btn pc-gear${settingsOpen ? ' on' : ''}`}
               onClick={() => setSettingsOpen(!settingsOpen)}
               aria-label="Impostazioni"
-              title="Velocità e qualità"
+              title="Velocità, lingua e qualità"
             >
               <Settings size={19} />
               {video && video.playbackRate !== 1 && <span className="pc-badge">{video.playbackRate}×</span>}
@@ -335,14 +353,24 @@ export function PlayerControls({ video, container, compact, quality, settingsOpe
   );
 }
 
-// Menu dell'ingranaggio: due voci (Velocità, Qualità) che aprono il proprio
-// elenco, come su YouTube. Riusa .menu-list: dal basso su telefono.
-export function PlayerSettings({ video, quality, qualities, info, onQuality, onClose }) {
+const VIEW_TITLES = { speed: 'Velocità', audio: 'Lingua audio', quality: 'Qualità' };
+
+// Menu dell'ingranaggio: Velocità, Lingua audio (solo se il video ne ha più
+// d'una) e Qualità, ognuna apre il proprio elenco, come su YouTube. Riusa
+// .menu-list: dal basso su telefono. Le qualità sono quelle che il player
+// offre: con una lingua non originale «Originale» non c'è (il file ha solo il
+// suo audio).
+export function PlayerSettings({
+  video, quality, qualities, info, onQuality,
+  audioTracks = [], audioTrack, audioPending, onAudioTrack, onClose
+}) {
   const [view, setView] = useState('main');
   const rate = video?.playbackRate ?? 1;
+  const hasLanguages = audioTracks.length > 1;
+  const audioLabel = audioTracks.find((t) => t.id === audioTrack)?.label ?? '';
   const back = (
     <button type="button" className="menu-item pc-menu-back" onClick={() => setView('main')}>
-      <ChevronLeft size={15} />{view === 'speed' ? 'Velocità' : 'Qualità'}
+      <ChevronLeft size={15} />{VIEW_TITLES[view]}
     </button>
   );
   return (
@@ -354,6 +382,11 @@ export function PlayerSettings({ video, quality, qualities, info, onQuality, onC
             <button type="button" className="menu-item" onClick={() => setView('speed')}>
               <Gauge size={15} />Velocità<span className="pc-menu-val">{rate === 1 ? 'Normale' : `${rate}×`}</span><ChevronRight size={14} />
             </button>
+            {hasLanguages && (
+              <button type="button" className="menu-item" onClick={() => setView('audio')}>
+                <Languages size={15} />Lingua audio<span className="pc-menu-val">{audioPending ? "Preparo l'audio…" : audioLabel}</span><ChevronRight size={14} />
+              </button>
+            )}
             <button type="button" className="menu-item" onClick={() => setView('quality')}>
               <Layers size={15} />Qualità<span className="pc-menu-val">{qualityLabel(quality ?? 'auto', info, video?.videoHeight)}</span><ChevronRight size={14} />
             </button>
@@ -372,6 +405,16 @@ export function PlayerSettings({ video, quality, qualities, info, onQuality, onC
             ))}
           </>
         )}
+        {view === 'audio' && (
+          <>
+            {back}
+            {audioTracks.map((t) => (
+              <button key={t.id} type="button" className="menu-item" onClick={() => { onAudioTrack(t.id); onClose(); }}>
+                <span className="pc-menu-check">{t.id === audioTrack && <Check size={15} />}</span>{t.label}
+              </button>
+            ))}
+          </>
+        )}
         {view === 'quality' && (
           <>
             {back}
@@ -383,6 +426,27 @@ export function PlayerSettings({ video, quality, qualities, info, onQuality, onC
             ))}
           </>
         )}
+      </div>
+    </>
+  );
+}
+
+// Menu del pulsante CC: «Disattivati» e una voce per lingua. Come quello
+// dell'ingranaggio, lo rende MiniPlayer fuori da .pc.
+export function PlayerSubtitles({ subtitles, lang, onChoose, onClose }) {
+  const item = (value, label, note) => (
+    <button key={value ?? 'off'} type="button" className="menu-item" onClick={() => { onChoose(value); onClose(); }}>
+      <span className="pc-menu-check">{value === lang && <Check size={15} />}</span>{label}
+      {note && <span className="pc-menu-val">{note}</span>}
+    </button>
+  );
+  return (
+    <>
+      <div className="menu-backdrop" onClick={onClose} />
+      <div className="menu-list pc-settings" role="menu">
+        <div className="menu-item pc-menu-back pc-menu-title">Sottotitoli</div>
+        {item(null, 'Disattivati')}
+        {subtitles.map((s) => item(s.lang, s.label, s.auto ? 'automatici' : null))}
       </div>
     </>
   );
