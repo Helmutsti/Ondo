@@ -41,3 +41,9 @@ test('lingua originale e elenco sottotitoli', () => {
   assert.deepEqual(subs[0], { lang: 'de', label: 'Tedesco', auto: false });
   assert.deepEqual(subs.map((s) => s.lang), ['de', 'en', 'it']);
 });
+
+test('sottotitoli automatici con varianti: la prima per lingua principale', () => {
+  const zh = { language: 'en', formats: [], automatic_captions: { 'zh-Hans': [{ ext: 'vtt' }], 'zh-Hant': [{ ext: 'vtt' }] } };
+  assert.deepEqual(pickSubtitle(zh, 'zh'), { code: 'zh-Hans', auto: true });
+  assert.ok(availableSubtitles(zh).some((s) => s.lang === 'zh'));
+});

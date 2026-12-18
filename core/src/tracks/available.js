@@ -57,7 +57,12 @@ export function pickSubtitle(info, lang) {
   if (creator) return { code: creator, auto: false };
   const auto = info?.automatic_captions || {};
   const candidates = lang === originalAudioLang(info) ? [`${lang}-orig`, lang] : [lang];
-  const code = candidates.find((c) => Object.hasOwn(auto, c));
+  let code = candidates.find((c) => Object.hasOwn(auto, c));
+  // Lingue con varianti (`zh-Hans`, `zh-Hant`): senza il codice esatto vale la
+  // prima variante, tranne `-orig` che è la trascrizione, non una traduzione.
+  if (!code && lang !== originalAudioLang(info)) {
+    code = Object.keys(auto).find((k) => primaryLang(k) === lang && !k.endsWith('-orig'));
+  }
   return code ? { code, auto: true } : null;
 }
 
