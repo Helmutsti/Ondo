@@ -167,16 +167,46 @@ test('audio originale nel gruppo e video senza audio', async () => {
   assert.equal((await get('/video/a-xx/0.ts')).status, 404);
 });
 
-test('senza tracce extra: nessun gruppo, nessuna rotta nuova', async () => {
+test('senza tracce extra: nessun gruppo, master identico', async () => {
   const info = JSON.parse((await get('/plain/info.json')).body);
   assert.deepEqual(info.audioTracks, []);
   const m = (await get('/plain/master.m3u8')).body.toString();
   assert.equal(m, (await get('/video/master.m3u8')).body.toString().split('\n')
     .filter((l) => !l.startsWith('#EXT-X-MEDIA'))
     .join('\n').replace(/,AUDIO="aud"/g, '').replace(/-v\/index/g, '/index'));
-  assert.equal((await get('/plain/360p-v/index.m3u8')).status, 404);
-  assert.equal((await get('/plain/a-orig/index.m3u8')).status, 404);
-  assert.equal((await get('/plain/master-360p.m3u8')).status, 404);
+  // Le rotte delle tracce restano servite anche senza extra (vedi il test sotto).
+  assert.equal((await get('/plain/360p-v/index.m3u8')).status, 200);
+  assert.equal((await get('/plain/a-orig/index.m3u8')).status, 200);
+  const one = (await get('/plain/master-360p.m3u8')).body.toString();
+  assert.equal((one.match(/#EXT-X-STREAM-INF/g) ?? []).length, 1);
+  assert.doesNotMatch(one, /EXT-X-MEDIA/);
+});
+
+test('tracce tolte a video aperto: gli URL già nella sessione HLS restano validi', async () => {
+  let extra = true;
+  tracksById.changing = () => (extra ? [{ id: 'it', lang: 'it', label: 'Italiano', file: files.it }] : []);
+  assert.match((await get('/changing/master.m3u8')).body.toString(), /EXT-X-MEDIA/);
+  extra = false;
+  assert.doesNotMatch((await get('/changing/master.m3u8')).body.toString(), /EXT-X-MEDIA/);
+  assert.equal((await get('/changing/360p-v/0.ts')).status, 200);
+  assert.equal((await get('/changing/a-orig/0.ts')).status, 200);
+  assert.equal((await get('/changing/master-360p.m3u8')).status, 200);
+  assert.equal((await get('/changing/a-it/0.ts')).status, 404);
+});
+
+test('senza resolveTracks le rotte delle tracce non esistono', async () => {
+  const bare = createVodStream({ resolveFile: async () => files.video, cacheDir: path.join(work, 'cache-bare') });
+  const srv = http.createServer((req, res) => bare.handler(req, res));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    for (const p of ['/x/360p-v/index.m3u8', '/x/a-orig/index.m3u8', '/x/master-360p.m3u8']) {
+      assert.equal((await fetch(at + p)).status, 404, p);
+    }
+  } finally {
+    bare.close();
+    srv.close();
+  }
 });
 
 test('resolveTracks che fallisce o traccia mancante: si riproduce l\'originale', async () => {

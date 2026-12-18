@@ -48,6 +48,8 @@ export function mountMediaRoutes(app) {
       const video = await getVideo(id);
       const { videosDir } = getPaths();
       return (video.tracks?.audio ?? [])
+        // una voce senza file (catalogo scritto a metà) farebbe esplodere path.join
+        .filter((t) => typeof t?.file === 'string' && t.file)
         .map((t) => ({ id: t.lang, lang: t.lang, label: t.label, file: path.join(videosDir, t.file) }))
         .filter((t) => existsSync(t.file));
     },

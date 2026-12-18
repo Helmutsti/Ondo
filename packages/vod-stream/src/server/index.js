@@ -12,7 +12,10 @@
 //
 // Solo se resolveTracks dà tracce audio extra (altre lingue in file a parte):
 //   GET <id>/master.m3u8          con il gruppo audio "aud" e le varianti senza audio
-//   GET <id>/master-<qualità>.m3u8 una sola variante + il gruppo audio (qualità fissa)
+//
+// Solo se c'è resolveTracks, anche quando adesso non dà tracce extra (una
+// traccia tolta a video aperto non deve rompere la sessione HLS già avviata):
+//   GET <id>/master-<qualità>.m3u8 una sola variante (+ il gruppo audio, se c'è) a qualità fissa
 //   GET <id>/<qualità>-v/…        video senza audio
 //   GET <id>/a-<traccia>/…        solo audio di una traccia ("orig" = quella del file)
 
@@ -115,11 +118,15 @@ export function createVodStream(options = {}) {
         log(`vod-stream: traccia audio di ${id} ignorata, id non valido o doppio: "${tid}"`);
         continue;
       }
-      if (!t.file || !existsSync(t.file)) {
+      // Una sola stat, dentro un try: una traccia cancellata proprio adesso
+      // non deve far fallire load() e con lui anche l'originale.
+      let st;
+      try {
+        st = statSync(t.file);
+      } catch {
         log(`vod-stream: traccia audio "${tid}" di ${id} ignorata, file mancante: ${t.file}`);
         continue;
       }
-      const st = statSync(t.file);
       seen.add(tid);
       // key: un file di traccia sostituito non riusa i segmenti del vecchio.
       out.push({ id: tid, lang: t.lang || null, label: t.label || tid, file: t.file, key: `${t.file}\0${st.size}:${st.mtimeMs}` });
@@ -151,11 +158,14 @@ export function createVodStream(options = {}) {
 
   // La rendition dietro il nome di una cartella negli URL, o null. `cacheName`
   // è la sua cartella di cache quando non coincide con il nome.
-  function renditionFor(name, { info: i, list, extras, audioTracks }) {
+  // Le cartelle «-v» e «a-orig» restano servite anche quando le tracce extra
+  // spariscono a video aperto: il player ha già quegli URL nella sua sessione
+  // HLS e senza di loro si fermerebbe. Cambiano forma solo master e info.json.
+  function renditionFor(name, { info: i, list, extras }) {
     if (name === AUDIO_RENDITION.name) return i.hasAudio ? AUDIO_RENDITION : null;
     const plain = list.find((r) => r.name === name);
     if (plain) return plain;
-    if (audioTracks.length === 0) return null;
+    if (typeof resolveTracks !== 'function') return null;
     if (name.endsWith('-v')) {
       const r = list.find((x) => x.name === name.slice(0, -2));
       return r ? { ...r, name, noAudio: true } : null;
@@ -257,7 +267,7 @@ export function createVodStream(options = {}) {
         const { info: i, list, audioTracks } = await load(decoded[0]);
         let variants = list;
         if (masterMatch[1] !== undefined) {
-          variants = audioTracks.length ? list.filter((r) => r.name === masterMatch[1]) : [];
+          variants = typeof resolveTracks === 'function' ? list.filter((r) => r.name === masterMatch[1]) : [];
           if (variants.length === 0) return notFound();
         }
         const outFps = i.fps && i.fps > maxFps + 0.5 ? maxFps : i.fps;
