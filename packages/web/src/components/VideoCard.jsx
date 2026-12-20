@@ -119,6 +119,10 @@ export function VideoCard({ video, onDecide, selected, onToggleSelect, selectMod
     : video.download === 'failed' ? { label: 'Riprova', Icon: RotateCw, cls: 'retry' }
     : video.download === 'none' && video.presence === 'present' ? { label: 'Scarica', Icon: CloudDownload, cls: '' }
     : null;
+  // «Da scaricare» accanto al pulsante «Scarica» dice due volte la stessa
+  // cosa: con il pulsante in copertina l'etichetta si toglie. Resta dove il
+  // pulsante non c'è (selezione, nascosti), così lo stato si vede comunque.
+  const showPill = !!pill && !(pill.kind === 'available' && coverAction);
   const thumbCls = `thumb${layout === 'row' ? ' thumb-row' : ''}${downloading ? ' downloading' : ''}${pill?.kind === 'lost' ? ' lost' : ''}`;
 
   function handleSelectClick(e) {
@@ -135,7 +139,7 @@ export function VideoCard({ video, onDecide, selected, onToggleSelect, selectMod
       {(selectMode || selected) && (
         <span className={`card-check${selected ? ' on' : ''}`} aria-hidden="true">{selected && <Check size={13} strokeWidth={3} />}</span>
       )}
-      {pill && (
+      {showPill && (
         <span className={`cover-pill ${pill.kind}${selectMode || selected ? ' shifted' : ''}`} title={pill.label}>
           <PillIcon size={12} />{pill.label}
         </span>
